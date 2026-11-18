@@ -1,6 +1,7 @@
 assets/
 build/
 build-opensuse/
+build-sles/
 build-installer/
 build-fedora/
 build-opensuse/

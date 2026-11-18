@@ -1,7 +1,7 @@
 # TODO: Cross-Cutting (All Targets)
 
-Items that apply to every installer path (Ubuntu, Fedora, openSUSE, ROS 2,
-Windows). Per-target work stays in `TODO-<OS>-UKI.md` / `TODO-WINDOWS.md`.
+Items that apply to every installer path (Ubuntu, Fedora, openSUSE, SLES,
+ROS 2, Windows). Per-target work stays in `TODO-<OS>-UKI.md` / `TODO-WINDOWS.md`.
 
 ## Stage 1 image size limits (fdo-uefi-rs)
 

@@ -15,6 +15,7 @@ Each target has its own guide, with a detailed architecture diagram, build steps
 | **Ubuntu 26.04.1 LTS** live server | Subiquity (casper) | autoinstall YAML | 106 MiB / 2.7 GiB | 2026-09-11 | [README-UBUNTU.md](README-UBUNTU.md) |
 | **Fedora 44** Server DVD | Anaconda | kickstart | 277 MiB / 3.6 GiB | 2026-09-30 | [README-FEDORA.md](README-FEDORA.md) |
 | **openSUSE Leap 16.0** offline | Agama (live ISO) | Agama JSON profile | 125 MiB / 4.2 GiB | 2026-10-05 | [README-OPENSUSE.md](README-OPENSUSE.md) |
+| **SLES 16.1** Full | Agama (live ISO), **ISO over NBD** (not downloaded) | Agama JSON profile + separate registration payload | 127 MiB / 12.7 GB (~1.3 GB read) | 2026-11-19 | [README-SLES.md](README-SLES.md) |
 | **ROS 2 Lyrical** on Ubuntu 26.04.1 | Subiquity + offline ROS 2 apt bundle | autoinstall YAML | 106 MiB / 2.7 GiB + 132 MiB bundle | 2026-10-07 | [README-ROS2.md](README-ROS2.md) |
 | **Windows Server 2025** Standard Core (eval) | WinPE + DISM, then Windows first-boot setup | `unattend.xml` | 494 MiB "Windows UKI" / 3.16 GB `install.wim` | 2026-10-22 | [README-WINDOWS.md](README-WINDOWS.md) |
 
@@ -99,7 +100,7 @@ DEPLOY=1 DEPLOY_HOST=<test-host> ./build-<os>-installer-uki.sh
 ./boot-installed-vm.sh <test-workdir>/target.qcow2
 ```
 
-`<os>` is `ubuntu`, `fedora`, `opensuse` or `ros2`. The Ubuntu path's older harness is `test-installer-pe2.sh`. Windows uses `build-windows-installer.sh` / `test-windows-installer.sh` (and `boot-installed-windows.sh`); `DEPLOY=1 TEST=1` runs build, deploy, test and result fetch in one command, and the test exits non-zero on any failed check ([README-WINDOWS.md](README-WINDOWS.md#building-and-testing)). The test host needs `swtpm`, `qemu-system-x86_64`, OVMF, the FDO server (`go-fdo` `examples/cmd`), `quick-di-tpm` (`go-fdo-quick-di`), and the UEFI client disk `efi-disk-release.img` (`fdo-uefi-rs`). Paths are set with environment variables; see each script's header.
+`<os>` is `ubuntu`, `fedora`, `opensuse`, `sles` or `ros2` (SLES also has `verify-installed-sles.sh`). The Ubuntu path's older harness is `test-installer-pe2.sh`. Windows uses `build-windows-installer.sh` / `test-windows-installer.sh` (and `boot-installed-windows.sh`); `DEPLOY=1 TEST=1` runs build, deploy, test and result fetch in one command, and the test exits non-zero on any failed check ([README-WINDOWS.md](README-WINDOWS.md#building-and-testing)). The test host needs `swtpm`, `qemu-system-x86_64`, OVMF, the FDO server (`go-fdo` `examples/cmd`), `quick-di-tpm` (`go-fdo-quick-di`), and the UEFI client disk `efi-disk-release.img` (`fdo-uefi-rs`). Paths are set with environment variables; see each script's header.
 
 **All development and building happens on the build host.** This is the source-of-truth for code, tools, and git repos. After building, we copy required components to deployment targets (QEMU test hosts, edge devices, etc.).
 
