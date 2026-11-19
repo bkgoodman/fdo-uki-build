@@ -1,4 +1,4 @@
-# TODO: FDO SLES 16.1 (Agama) Installer UKI, ISO over NBD
+# TODO: FDO SLES 16.1 (Agama) Installer UKI, ISO over NBD + dm-verity
 
 [← SLES guide](README-SLES.md) · Test results: [TEST-SLES-UKI.md](TEST-SLES-UKI.md)
 
@@ -8,7 +8,6 @@
 - [x] Size breakdown: `LiveOS/squashfs.img` 557 MiB; `/install` repo ~12.1 GB (all SUSE Linux 16.1 products) → NBD instead of pmem
 - [x] Initrd already has `nbd.ko`, `jq` and `nbd-client`'s libraries (gnutls, libnl-3, libnl-genl-3); lacks `nbd-client` → take it from the ISO's `nbd-3.25` RPM
 - [x] Agama 24 (16.1) profile schema: `product.registrationCode` / `registrationEmail` / `registrationUrl`, `user.sshPublicKey(s)`; product `SLES` (`products.d/sles_161.yaml`, `registration: true`)
-- [ ] Get SUSE's published checksum for the GM ISO and compare with the recorded SHA-256 (`config/sles-installer.env`)
 
 ## Phase 1: Basic install over NBD (done 2026-11-19)
 
@@ -18,9 +17,8 @@
 - [x] `verify-installed-sles.sh`: strict-SSH checks of the installed system (known_hosts only from `server.log`)
 - [x] E2E in QEMU at 4 / 2 / 1.5 / 1 GiB RAM; ~10.8 % of the ISO read over NBD
 - [x] Negative: unknown key in the NBD config → refused before connecting (emergency shell, no NBD session)
-- [ ] More negatives: wrong export label (serve another ISO), NBD server down, non-read-only export (`/sys/block/nbd0/ro` check)
-- [ ] NBD resilience: network blip / server restart mid-install (no `-persist` in netlink mode; default no timeout → I/O blocks rather than fails)
-- [ ] `inst.finish=poweroff` vs. a failed install: Agama idles forever (see Phase 2 finding); have the harness time out and report
+- [ ] More negatives: wrong export label (serve another ISO), NBD server down mid-install (`-timeout 60` → I/O error → fdo-watch → retry: untested), non-read-only export
+- [x] ~~Agama idles forever on a failed install~~ → `agama-autoinstall` ExecStopPost drop-in + install deadline → report + retry (Phase 3)
 
 ## Phase 2: Registration (licensing) as a separate payload
 
@@ -30,18 +28,23 @@
 - [ ] RMT/SMT (`registrationUrl`) variant for disconnected sites
 - [ ] Make sure the code does not land on the installed disk (Agama profile copy / logs under `/var/log/agama*`)
 - [ ] **Owner-side licensing service:** the owner server picks/issues a code per device (GUID → code, from a pool or from an SCC/RMT API) and sends it only to that device in TO2, instead of a static `-payload` file. Design + go-fdo hook (per-device payload callback)
-- [ ] Failure policy: on registration failure Agama idles; decide fail-closed (current) vs. install unregistered and register later
+- [x] Failure policy: registration refused → report + retry (never give up; verified 2026-11-19, 3 attempts in 7 min). Open: whether an Owner would rather install unregistered and register later (a profile/licensing-service decision)
+- [ ] Retry storm if SCC (or the code pool) fails for the whole fleet: every device retries every 1–2 min → Owner-side `fdo.defer` (TODO.md)
 
-## Phase 3: dm-verity over NBD (deferred)
+## Phase 3: dm-verity over NBD + never give up (done 2026-11-19)
 
-Goal: every block the device reads from the NBD export is rooted in a hash the Owner sends over the FDO channel, so the NBD server and network need not be trusted.
-
-- [ ] Build side: `veritysetup format` over the ISO → hash tree (separate file or appended at a 4 KiB-aligned offset) + root hash; serve the hash tree as a second export or from the same export with `hash_offset`
-- [ ] NBD media config v2: `verity: {root_hash, hash_export | hash_offset, data_blocks, hash_alg, salt}`; the device refuses media without it once required (unknown-key rejection already in place)
-- [ ] Initrd: needs `veritysetup` (or dmsetup with a verity table) and `dm-verity.ko` — check the stock initrd, else take them from the ISO like `nbd-client`
-- [ ] Point dmsquash-live at the verity device (`/dev/mapper/…`) instead of `/dev/nbd0` (label lookup / partition `p2` handling on a dm device)
-- [ ] Owner signs or otherwise binds the root hash (it already arrives over the authenticated FDO channel; consider also a meta-tool signed manifest)
-- [ ] Negative: flip one byte in the served ISO → I/O error at that block, install fails
+- [x] `tools/make-verity.sh`: `veritysetup format --no-superblock` over the untouched ISO → hash tree (2nd read-only export) + NBD media config with all verity parameters; `veritysetup verify` self-check
+- [x] 2 KiB data blocks for ISO media (isofs cannot mount a device with 4 KiB logical blocks)
+- [x] `dm-verity.ko` + `reed_solomon.ko` from the ISO's kernel packages (dm-verity is in `kernel-default-extra`, `supported: no`: temporary `/run/modprobe.d` override, removed after loading)
+- [x] Device: strict config check (unknown keys rejected, `REQUIRE_VERITY=1` baked in), sizes checked, `dmsetup` verity table, live root `root=live:/dev/mapper/fdo-media` (no label lookup), `nbd max_part=0`, Agama reads only the verity device
+- [x] Never give up: `fdo-retry` (report → jittered delay → reboot) from every failure path: `fdo-receive.sh`, dracut `die` (`shutdown-emergency` hook), emergency units, `fdo-watch` (verity corruption / NBD errors / install deadline), `agama-autoinstall` failure
+- [x] Harness: two exports with transaction logs, reports (`-payload-log-dir`), reboot loop, `TAMPER`, `MEDIA_JQ`, `HEAL`, `TEST_TIMEOUT`
+- [x] Tests (TEST-SLES-UKI.md): positive at 1 GiB; squashfs / RPM / hash-tree tampering each detected, reported and **healed by fixing the server** (2 attempts); wrong root hash and missing verity loop with reports; unread corrupted block harmless
+- [ ] Raise with SUSE: dm-verity is "unsupported" (kernel-default-extra) in SLES 16.1
+- [ ] Root hash provenance: today the Owner computes it from its own ISO copy. Check that copy against SUSE's signed `CHECKSUMS.asc`/`.signature` in the tool, and/or have the content provider sign the root hash (go-fdo-meta-tool manifest)
+- [ ] Last-resort watchdog: if verity I/O errors hit the retry machinery itself (bash/journalctl pages evicted and re-read from a corrupted block), nothing reboots. Arm a hardware/systemd watchdog (`RuntimeWatchdogSec`, i6300esb in QEMU) for the installer
+- [ ] Retry counter across reboots (exponential backoff needs state: TPM NV / EFI variable), or leave pacing to the Owner via `fdo.defer`
+- [ ] Stage 1 dead end when TO2 fails in fdo-uefi-rs (TODO.md)
 
 ## Phase 4: Transport hardening
 

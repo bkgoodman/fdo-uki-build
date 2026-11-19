@@ -1,0 +1,55 @@
+#!/usr/bin/bash
+#
+# fdo-retry: never give up. Report a failure to the Owner over the FDO back
+# channel (best effort), wait a jittered delay, then reboot so the device
+# re-enters onboarding (Stage 1 TO1/TO2 -> BMO -> Stage 2). Once the Owner side
+# is fixed, the next attempt succeeds: nobody has to visit the device.
+#
+# Usage: fdo-retry <phase> <message> [file...]
+# Used in the initrd (fdo-receive.sh, emergency units) and in the live system
+# (fdo-watch, agama-autoinstall drop-in), always from /run/fdo.
+#
+# Delay: fdo.retry_delay= / fdo.retry_jitter= on the kernel command line
+# (seconds; build defaults below). An Owner-chosen delay via fdo.defer is
+# future work (TODO.md "never give up").
+
+FDO_DIR=/run/fdo
+mkdir -p "$FDO_DIR"
+phase=${1:-unknown}
+message=${2:-failure}
+[ "$#" -ge 2 ] && shift 2 || shift "$#"
+
+# One retry per boot, whoever notices first (watcher, Agama hook, emergency).
+mkdir "$FDO_DIR/retry.lock" 2>/dev/null || exit 0
+
+say()
+{
+    echo "FDO RETRY: $*" > /dev/console 2>/dev/null
+    echo "FDO RETRY: $*" > /dev/kmsg 2>/dev/null
+    echo "FDO RETRY: $*" >&2
+}
+
+cmdline_arg()
+{
+    local a
+    for a in $(cat /proc/cmdline); do
+        case "$a" in "$1"=*) echo "${a#*=}"; return ;; esac
+    done
+}
+
+delay=$(cmdline_arg fdo.retry_delay)
+jitter=$(cmdline_arg fdo.retry_jitter)
+[[ "$delay" =~ ^[0-9]+$ ]] || delay=@RETRY_DELAY@
+[[ "$jitter" =~ ^[0-9]+$ ]] || jitter=@RETRY_JITTER@
+wait=$((delay + RANDOM % (jitter + 1)))
+
+say "$phase failed: $message"
+echo "$phase: $message" > "$FDO_DIR/retry.reason"
+say "reporting to the Owner (best effort)"
+FDO_REPORT_TRIES=2 sh "$FDO_DIR/fdo-report" "$phase" 2 "$message" "$FDO_DIR/retry.reason" "$@"
+tail -n 3 "$FDO_DIR/report.log" 2>/dev/null | while read -r l; do say "$l"; done
+say "re-entering onboarding: reboot in ${wait}s (delay $delay + jitter <= $jitter)"
+sleep "$wait"
+systemctl --no-block reboot 2>/dev/null || reboot -f
+sleep 60
+reboot -f

@@ -69,7 +69,7 @@ check "host keys identical to the FDO-registered keys" \
     "diff <(run 'cat /etc/ssh/ssh_host_*_key.pub' | awk '{print \$1, \$2}' | sort) <(awk '{print \$2, \$3}' '$WORKDIR/known_hosts' | sort)"
 check "password auth rejected" "! ssh -o PreferredAuthentications=password -o PubkeyAuthentication=no -o UserKnownHostsFile='$WORKDIR/known_hosts' -o StrictHostKeyChecking=yes -o BatchMode=yes -p '$PORT' fdo@127.0.0.1 true 2>/dev/null"
 check "SELinux enforcing" "[ \"\$(run cat /sys/fs/selinux/enforce)\" = 1 ]"
-check "no installer-only kernel args" "! run cat /proc/cmdline | grep -qE 'memmap=|nokaslr|systemd\\.unit=|inst\\.'"
+check "no installer-only kernel args" "! run cat /proc/cmdline | grep -qE 'memmap=|nokaslr|systemd\\.unit=|rd\\.shell=|inst\\.'"
 check "no NBD device in use" "! run 'lsblk -dn -o NAME' | grep -q '^nbd'"
 echo "  cmdline: $(run cat /proc/cmdline)"
 echo "  registration: $(run 'sudo SUSEConnect --status 2>/dev/null' | head -c 300)"

@@ -1,0 +1,9 @@
+#!/usr/bin/bash
+#
+# ExecStopPost of agama-autoinstall.service (live system). A failed unattended
+# run (e.g. registration refused, profile error) must not leave Agama idling.
+case "$(systemctl is-system-running 2>/dev/null)" in
+    stopping) exit 0 ;;   # normal poweroff after a successful install
+esac
+[ "$SERVICE_RESULT" = success ] && [ "${EXIT_STATUS:-0}" = 0 ] && exit 0
+exec /usr/bin/bash /run/fdo/fdo-retry install "agama-autoinstall ended: result=$SERVICE_RESULT code=$EXIT_CODE status=$EXIT_STATUS"

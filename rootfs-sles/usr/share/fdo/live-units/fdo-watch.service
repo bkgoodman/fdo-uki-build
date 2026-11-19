@@ -1,0 +1,8 @@
+[Unit]
+Description=FDO: retry onboarding on media corruption, NBD failure or install deadline
+ConditionPathExists=!/etc/initrd-release
+After=systemd-journald.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash /run/fdo/fdo-watch

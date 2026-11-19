@@ -39,13 +39,18 @@ if [ "$#" -eq 0 ]; then
 fi
 
 {
-    echo "=== fdo-report $(date -u +%Y-%m-%dT%H:%M:%SZ) phase=$phase outcome=$outcome message=$message"
+    # Some initrds (SLES) have neither date nor mktemp.
+    echo "=== fdo-report $(date -u +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || echo "uptime $(cut -d" " -f1 /proc/uptime)s") phase=$phase outcome=$outcome message=$message"
 
     if [ ! -r "$STAGED_ENDPOINT" ] || [ ! -r "$CONFIG" ]; then
         echo "fdo-report: $STAGED_ENDPOINT or $CONFIG missing; cannot report"
         exit 0
     fi
-    BIN_DIR=$(mktemp -d /tmp/fdo-report.XXXXXX 2> /dev/null || mktemp -d /var/tmp/fdo-report.XXXXXX)
+    BIN_DIR=$(mktemp -d /tmp/fdo-report.XXXXXX 2> /dev/null || mktemp -d /var/tmp/fdo-report.XXXXXX 2> /dev/null)
+    if [ -z "$BIN_DIR" ]; then
+        BIN_DIR=/tmp/fdo-report.$$
+        rm -rf "$BIN_DIR" && mkdir -m 0700 "$BIN_DIR" || BIN_DIR=""
+    fi
     ENDPOINT="$BIN_DIR/fdo-endpoint"
     if ! cp "$STAGED_ENDPOINT" "$ENDPOINT" || ! chmod 0755 "$ENDPOINT"; then
         echo "fdo-report: cannot copy the endpoint to an executable location; cannot report"

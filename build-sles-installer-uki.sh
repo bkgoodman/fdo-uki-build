@@ -4,8 +4,10 @@
 #
 # Like the openSUSE Leap build, but the 12.7 GB Full ISO is never put into RAM:
 # the device receives a small NBD media config over FDO and attaches the ISO
-# read-only as /dev/nbd0. So there is no memmap= / pmem, and the overlay adds
-# nbd-client (from the ISO's own nbd RPM) instead of pmem kernel modules.
+# read-only over NBD, behind dm-verity (root hash in that config; hash tree from
+# tools/make-verity.sh as a second export). So there is no memmap= / pmem; the
+# overlay adds nbd-client (from the ISO's nbd RPM) and dm-verity.ko (from its
+# kernel-default RPM), plus the report/retry machinery (never give up).
 #
 # The ISO only has to be readable by xorriso, locally or on another host
 # (SLES_ISO=host:/path): just the kernel, initrd, grub.cfg, LiveOS/.info and the
@@ -19,7 +21,6 @@ source "$REPO_DIR/config/sles-installer.env"
 BUILD_DIR="$REPO_DIR/build-sles"
 UKI_OUTPUT="$REPO_DIR/firmware/$INSTALLER_UKI_NAME"
 PROFILE="$REPO_DIR/$SLES_PROFILE"
-NBD_MEDIA="${NBD_MEDIA:-$REPO_DIR/config/nbd-media-test.json}"
 ENDPOINT_REPO="${ENDPOINT_REPO:-$REPO_DIR/../go-fdo-endpoint}"
 ENDPOINT_BIN="${ENDPOINT_BIN:-}"
 EFI_STUB="${EFI_STUB:-/usr/lib/systemd/boot/efi/linuxx64.efi.stub}"
@@ -28,17 +29,22 @@ EXTRACT_DIR="$BUILD_DIR/iso"
 INSPECT_DIR="$BUILD_DIR/inspect"
 OVERLAY_DIR="$BUILD_DIR/overlay"
 RPM_DIR="$BUILD_DIR/nbd-rpm"
+KMOD_DIR="$BUILD_DIR/kernel-modules"
 ORIGINAL_INITRD="$EXTRACT_DIR/initrd"
 OVERLAY_CPIO="$BUILD_DIR/overlay.cpio.gz"
 MODIFIED_INITRD="$BUILD_DIR/initrd.fdo"
 KERNEL="$EXTRACT_DIR/linux"
 CMDLINE_FILE="$BUILD_DIR/cmdline"
+MEDIA_DEV_PATH=/dev/mapper/fdo-media
 OSREL_FILE="$BUILD_DIR/os-release"
 
 # Must be in the initrd already (loadable or built in).
 REQUIRED_MODULES="nbd isofs squashfs overlay loop tpm_tis tpm_crb virtio_net"
 # Must be in the initrd already: nbd-client's shared libraries, and jq (fdo-receive.sh).
-REQUIRED_FILES="usr/bin/jq usr/sbin/blkid"
+REQUIRED_FILES="usr/bin/jq usr/sbin/blkid usr/sbin/dmsetup usr/bin/journalctl usr/bin/timeout usr/lib/systemd/system/emergency.service usr/lib/systemd/system/dracut-emergency.service"
+# Added from the ISO's kernel-default package if the initrd lacks them (plus
+# their missing dependencies).
+EXTRA_MODULES="dm-verity"
 
 # Write an RPM's (still compressed) cpio payload to stdout. Avoids needing rpm2cpio.
 rpm_payload_raw()
@@ -104,9 +110,7 @@ done
 on_iso_host sh -c 'command -v xorriso >/dev/null && command -v sha256sum >/dev/null' || \
     { echo "ERROR: xorriso and sha256sum are required on ${ISO_HOST:-the build host}" >&2; exit 1; }
 [ -f "$EFI_STUB" ] || { echo "ERROR: EFI stub not found: $EFI_STUB" >&2; exit 1; }
-for j in "$PROFILE" "$NBD_MEDIA"; do
-    python3 -m json.tool "$j" >/dev/null || { echo "ERROR: not valid JSON: $j" >&2; exit 1; }
-done
+python3 -m json.tool "$PROFILE" >/dev/null || { echo "ERROR: not valid JSON: $PROFILE" >&2; exit 1; }
 python3 - "$PROFILE" <<'PY' || { echo "ERROR: profile must name product SLES and carry no registration (that is a separate payload)" >&2; exit 1; }
 import json, sys
 p = json.load(open(sys.argv[1]))["product"]
@@ -115,7 +119,11 @@ PY
 
 mkdir -p "$REPO_DIR/firmware"
 rm -rf "$BUILD_DIR"
-mkdir -p "$EXTRACT_DIR" "$INSPECT_DIR" "$OVERLAY_DIR" "$RPM_DIR"
+mkdir -p "$EXTRACT_DIR" "$INSPECT_DIR" "$OVERLAY_DIR" "$RPM_DIR" "$KMOD_DIR"
+case "$REQUIRE_VERITY" in 0|1) ;; *) echo "ERROR: REQUIRE_VERITY must be 0 or 1" >&2; exit 1 ;; esac
+for n in RETRY_DELAY RETRY_JITTER INSTALL_DEADLINE; do
+    [[ "${!n}" =~ ^[0-9]+$ ]] || { echo "ERROR: $n must be a number of seconds" >&2; exit 1; }
+done
 
 echo "=== Step 1: Verify ISO (${ISO_HOST:+$ISO_HOST:}$ISO_PATH) ==="
 actual_size=$(on_iso_host stat -c %s "$ISO_PATH")
@@ -132,7 +140,7 @@ iso_label=$(on_iso_host xorriso -indev "$ISO_PATH" -pvd_info 2>/dev/null | sed -
 [ "$iso_label" = "$SLES_ISO_LABEL" ] || { echo "ISO label mismatch: expected $SLES_ISO_LABEL, got '$iso_label'" >&2; exit 1; }
 echo "  size $actual_size, label $iso_label"
 
-echo "=== Step 2: Extract kernel, initramfs and nbd RPM ==="
+echo "=== Step 2: Extract kernel, initramfs, nbd and kernel-default RPMs ==="
 iso_ls()
 {
     on_iso_host xorriso -indev "$ISO_PATH" -ls "$@" 2>/dev/null | tr -d "'"
@@ -142,7 +150,13 @@ for d in /LiveOS/squashfs.img /install/repodata /install/media.1 /boot/x86_64/lo
 done
 NBD_RPM=$(iso_ls '/install/x86_64/nbd-[0-9]*.x86_64.rpm' | grep '\.rpm$' | sed -n 1p)
 [ -n "$NBD_RPM" ] || { echo "ERROR: no nbd RPM in /install/x86_64" >&2; exit 1; }
-members=(/boot/x86_64/loader/linux /boot/x86_64/loader/initrd /boot/grub2/grub.cfg /LiveOS/.info "$NBD_RPM")
+# dm-verity is in kernel-default-extra (SUSE's "unsupported" modules), its
+# dependencies may be in kernel-default.
+KERNEL_RPM=$(iso_ls '/install/x86_64/kernel-default-[0-9]*.x86_64.rpm' | grep '\.rpm$' | sed -n 1p)
+[ -n "$KERNEL_RPM" ] || { echo "ERROR: no kernel-default RPM in /install/x86_64" >&2; exit 1; }
+KERNEL_EXTRA_RPM=/install/x86_64/kernel-default-extra-${KERNEL_RPM#/install/x86_64/kernel-default-}
+[ -n "$(iso_ls "$KERNEL_EXTRA_RPM")" ] || { echo "ERROR: $KERNEL_EXTRA_RPM not on the ISO" >&2; exit 1; }
+members=(/boot/x86_64/loader/linux /boot/x86_64/loader/initrd /boot/grub2/grub.cfg /LiveOS/.info "$NBD_RPM" "$KERNEL_RPM" "$KERNEL_EXTRA_RPM")
 # Local name of an extracted member (no leading dot, so a plain * glob copies it).
 member_name() { local b; b=$(basename "$1"); echo "${b#.}"; }
 if [ -n "$ISO_HOST" ]; then
@@ -161,7 +175,7 @@ chmod u+w "$EXTRACT_DIR"/*
 for m in "${members[@]}"; do
     [ -s "$EXTRACT_DIR/$(member_name "$m")" ] || { echo "ERROR: extraction failed: $m" >&2; exit 1; }
 done
-echo "  nbd package: $(basename "$NBD_RPM")"
+echo "  nbd package: $(basename "$NBD_RPM"); kernel packages: $(basename "$KERNEL_RPM"), $(basename "$KERNEL_EXTRA_RPM")"
 
 echo "=== Step 3: Inspect initramfs (read-only) ==="
 inspect_patterns=(
@@ -233,6 +247,56 @@ for lib in $(readelf -d "$RPM_DIR/usr/sbin/nbd-client" | sed -n 's/.*Shared libr
 done
 install -D -m 0755 "$RPM_DIR/usr/sbin/nbd-client" "$OVERLAY_DIR/usr/lib/fdo/bin/nbd-client"
 
+# dm-verity (and whatever it depends on that the initrd lacks) from the ISO's
+# own, SUSE-signed kernel-default package for exactly this kernel.
+case "$(basename "$KERNEL_RPM")" in
+    kernel-default-"${KVER%-default}".*) ;;
+    *) echo "ERROR: $(basename "$KERNEL_RPM") does not match initrd kernel $KVER" >&2; exit 1 ;;
+esac
+for rpm in "$KERNEL_RPM" "$KERNEL_EXTRA_RPM"; do
+    payload="$BUILD_DIR/kernel.payload"
+    rpm_payload_raw "$EXTRACT_DIR/$(basename "$rpm")" > "$payload"
+    pdec=$(decompressor_for "$payload") || { echo "ERROR: unknown kernel RPM payload compression" >&2; exit 1; }
+    # shellcheck disable=SC2086
+    (cd "$KMOD_DIR" && $pdec "$payload" | cpio -idm --quiet "./usr/lib/modules/$KVER/kernel/*.ko*")
+    rm -f "$payload" "$EXTRACT_DIR/$(basename "$rpm")"
+done
+in_initrd()
+{
+    local pat="/${1//[_-]/[_-]}\\.ko"
+    grep -qE "$pat" "$moddir/modules.dep" || grep -qE "$pat" "$moddir/modules.builtin"
+}
+mkdir -p "$OVERLAY_DIR/usr/lib/fdo/modules"
+load_order=()
+add_module()
+{
+    local m=$1 src dep dst
+    for dst in "${load_order[@]}"; do [ "$dst" = "$m" ] && return; done
+    # Dependencies already in the initrd are loaded by modprobe, but still in order.
+    in_initrd "$m" && { echo "  module $m: in initrd"; load_order+=("$m"); return; }
+    src=$(find "$KMOD_DIR" -name "$m.ko*" -o -name "${m//-/_}.ko*" -o -name "${m//_/-}.ko*" | sed -n 1p)
+    [ -n "$src" ] || { echo "ERROR: module $m not in the kernel-default(-extra) packages" >&2; exit 1; }
+    dst="$OVERLAY_DIR/usr/lib/fdo/modules/$m.ko"
+    case "$src" in
+        *.zst) zstd -dqc "$src" > "$dst" ;;
+        *.xz) xz -dc "$src" > "$dst" ;;
+        *.ko) cp "$src" "$dst" ;;
+    esac
+    chmod 0644 "$dst"
+    [ "$(modinfo -F vermagic "$dst" | awk '{print $1}')" = "$KVER" ] || { echo "ERROR: $m vermagic mismatch" >&2; exit 1; }
+    for dep in $(modinfo -F depends "$dst" | tr ',' ' '); do
+        add_module "$dep"
+    done
+    load_order+=("$m")
+    echo "  added usr/lib/fdo/modules/$m.ko (vermagic $KVER, depends: $(modinfo -F depends "$dst"), supported: $(modinfo -F supported "$dst"), signer: $(modinfo -F signer "$dst"))"
+}
+for m in $EXTRA_MODULES; do add_module "$m"; done
+printf '%s\n' "${load_order[@]}" > "$OVERLAY_DIR/usr/lib/fdo/modules/load-order"
+rm -rf "$KMOD_DIR"
+
+# Back channel (report mode) helper shared with the Ubuntu path.
+install -D -m 0755 "$REPO_DIR/rootfs-installer/usr/local/bin/fdo-report" "$OVERLAY_DIR/usr/local/bin/fdo-report"
+
 mkdir -p "$OVERLAY_DIR/usr/local/bin"
 if [ -n "$ENDPOINT_BIN" ]; then
     install -m 0755 "$ENDPOINT_BIN" "$OVERLAY_DIR/usr/local/bin/fdo-endpoint"
@@ -243,11 +307,18 @@ else
             -o "$OVERLAY_DIR/usr/local/bin/fdo-endpoint" .
     )
 fi
-sed -i "s|@SLES_ISO_LABEL@|$SLES_ISO_LABEL|g" "$OVERLAY_DIR/usr/libexec/fdo/fdo-receive.sh"
+sed -i -e "s|@SLES_ISO_LABEL@|$SLES_ISO_LABEL|g" -e "s|@REQUIRE_VERITY@|$REQUIRE_VERITY|g" \
+    -e "s|@RETRY_DELAY@|$RETRY_DELAY|g" -e "s|@RETRY_JITTER@|$RETRY_JITTER|g" -e "s|@INSTALL_DEADLINE@|$INSTALL_DEADLINE|g" \
+    "$OVERLAY_DIR"/usr/libexec/fdo/*
 mkdir -p "$OVERLAY_DIR/usr/lib/systemd/system/initrd.target.wants"
 ln -sf ../fdo-receive.service "$OVERLAY_DIR/usr/lib/systemd/system/initrd.target.wants/fdo-receive.service"
-chmod 0755 "$OVERLAY_DIR/usr/libexec/fdo/fdo-receive.sh" "$OVERLAY_DIR/usr/local/bin/fdo-endpoint"
-chmod 0644 "$OVERLAY_DIR/usr/lib/systemd/system/fdo-receive.service" "$OVERLAY_DIR/etc/fdo/config.yaml"
+chmod 0755 "$OVERLAY_DIR"/usr/libexec/fdo/* "$OVERLAY_DIR/usr/local/bin/fdo-endpoint"
+find "$OVERLAY_DIR/usr/lib/systemd" "$OVERLAY_DIR/usr/share/fdo" "$OVERLAY_DIR/etc" -type f -exec chmod 0644 {} +
+chmod 0755 "$OVERLAY_DIR"/var/lib/dracut/hooks/*/*.sh
+# usr/lib/dracut/hooks is a symlink to var/lib/dracut/hooks in this initrd;
+# the overlay must only use the real path (an entry would replace the symlink).
+[ ! -e "$OVERLAY_DIR/usr/lib/dracut" ] || { echo "ERROR: overlay must not contain usr/lib/dracut" >&2; exit 1; }
+grep -qx 'var/lib/dracut/hooks' "$BUILD_DIR/initrd.list" || { echo "ERROR: initrd has no var/lib/dracut/hooks" >&2; exit 1; }
 find "$OVERLAY_DIR" -type d -exec chmod 0755 {} +
 
 # The initramfs is usrmerged: bin, sbin, lib, lib64 are symlinks into /usr.
@@ -258,8 +329,8 @@ for p in bin sbin lib lib64; do
         exit 1
     fi
 done
-if grep -q '@SLES_ISO_LABEL@' "$OVERLAY_DIR/usr/libexec/fdo/fdo-receive.sh"; then
-    echo "ERROR: ISO label placeholder not substituted" >&2
+if grep -rlE '@[A-Z_]+@' "$OVERLAY_DIR/usr/libexec/fdo"; then
+    echo "ERROR: placeholder not substituted (files above)" >&2
     exit 1
 fi
 
@@ -290,8 +361,10 @@ sed 's/^/    /' "$BUILD_DIR/overlay.list"
 
 echo "=== Step 6: Kernel command line ==="
 # No memmap=/pmem: the ISO is attached over NBD. rd.live.ram must stay unset,
-# or dmsquash-live would copy the live image into RAM.
-printf '%s' "root=live:LABEL=$SLES_ISO_LABEL rd.live.image inst.auto=file:///run/fdo/agama/profile.json inst.finish=poweroff inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 console=tty0 console=ttyS0" > "$CMDLINE_FILE"
+# or dmsquash-live would copy the live image into RAM. The live root is the
+# verity device, never a label lookup (the raw NBD disk carries the same label);
+# the overlay's etc/cmdline.d/10-liveroot.conf says the same.
+printf '%s' "root=live:$MEDIA_DEV_PATH rd.live.image rd.shell=0 inst.auto=file:///run/fdo/agama/profile.json inst.finish=poweroff inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 console=tty0 console=ttyS0" > "$CMDLINE_FILE"
 
 echo "=== Step 7: Build UKI ==="
 linux_vma=$((0x2000000))
@@ -309,15 +382,16 @@ objcopy \
     "$UKI_OUTPUT"
 
 objdump -h "$UKI_OUTPUT" | grep -E 'osrel|cmdline|linux|initrd'
-sha256sum "$KERNEL" "$ORIGINAL_INITRD" "$MODIFIED_INITRD" "$UKI_OUTPUT" "$PROFILE" "$NBD_MEDIA" | tee "$BUILD_DIR/SHA256SUMS"
+sha256sum "$KERNEL" "$ORIGINAL_INITRD" "$MODIFIED_INITRD" "$UKI_OUTPUT" "$PROFILE" | tee "$BUILD_DIR/SHA256SUMS"
 echo "Command line: $(cat "$CMDLINE_FILE")"
 ls -lh "$KERNEL" "$ORIGINAL_INITRD" "$MODIFIED_INITRD" "$UKI_OUTPUT"
 
 if [ "${DEPLOY:-0}" = "1" ] && [ -n "${DEPLOY_HOST:-}" ]; then
-    # The ISO is not copied: it stays where it is and is exported over NBD.
+    # The ISO is not copied: it stays where it is and is exported over NBD. The
+    # NBD media config and hash tree are Owner artifacts (tools/make-verity.sh).
     echo "=== Deploying to $DEPLOY_HOST ==="
     ssh "$DEPLOY_HOST" "mkdir -p '$DEPLOY_FIRMWARE_DIR'"
     scp "$UKI_OUTPUT" "$DEPLOY_HOST:$DEPLOY_FIRMWARE_DIR/$INSTALLER_UKI_NAME"
     scp "$PROFILE" "$DEPLOY_HOST:$DEPLOY_FIRMWARE_DIR/$(basename "$PROFILE")"
-    scp "$NBD_MEDIA" "$DEPLOY_HOST:$DEPLOY_FIRMWARE_DIR/$(basename "$NBD_MEDIA")"
+    scp "$REPO_DIR/tools/make-verity.sh" "$DEPLOY_HOST:$DEPLOY_FIRMWARE_DIR/make-verity.sh"
 fi

@@ -4,7 +4,7 @@
 
 ![Zero-touch to a fully managed edge system](fdo-managed-edge.svg)
 
-The per-OS diagrams ([Ubuntu](fdo-uki-architecture.svg), [Fedora](fdo-uki-fedora-architecture.svg), [openSUSE](fdo-uki-opensuse-architecture.svg), [ROS 2](fdo-uki-ros2-architecture.svg)) end at "installed OS". This diagram adds one more piece, and that piece turns the work into a complete, zero-touch path from bare metal to a **fully managed edge device**. It is a simplified view: the OS-specific detail is collapsed, but the colours, chips and trace lines mean the same thing as in those diagrams.
+The per-OS diagrams ([Ubuntu](fdo-uki-architecture.svg), [Fedora](fdo-uki-fedora-architecture.svg), [openSUSE](fdo-uki-opensuse-architecture.svg), [SLES](fdo-uki-sles-architecture.svg), [ROS 2](fdo-uki-ros2-architecture.svg)) end at "installed OS". This diagram adds one more piece, and that piece turns the work into a complete, zero-touch path from bare metal to a **fully managed edge device**. It is a simplified view: the OS-specific detail is collapsed, but the colours, chips and trace lines mean the same thing as in those diagrams.
 
 ## The missing piece is the oldest one
 

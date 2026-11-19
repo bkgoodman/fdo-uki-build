@@ -1,4 +1,4 @@
-# Testing the SLES 16.1 Installer UKI with FDO (ISO over NBD)
+# Testing the SLES 16.1 Installer UKI with FDO (ISO over NBD + dm-verity)
 
 [← SLES guide](README-SLES.md) · Work tracker: [TODO-SLES-UKI.md](TODO-SLES-UKI.md)
 
@@ -8,7 +8,7 @@ SUSE Linux Enterprise Server 16.1 **Full** installer, x86_64 (from the SUSE Cust
 
 - File: `SLES-16.1-Full-x86_64-GM.install.iso`
 - Size: 12,722,372,608 bytes
-- SHA-256: `98be39a6…b66cd3f8` (recorded from the downloaded copy; not yet compared with SUSE's published checksum)
+- SHA-256: `98be39a6…b66cd3f8` (recorded from the downloaded copy; informational: at run time the media is protected by dm-verity, see below)
 - Volume label: `Install-SUSE-SLE-16.1-x86_64`, hybrid GPT (the ISO9660 partition is `p2`)
 - Live image: `SUSE_SLE_16.1` 24.0.0 Build2.10; Agama `24+95.c7bc9ea9e`; kernel `6.12.0-160100.7-default`
 
@@ -23,7 +23,7 @@ SUSE Linux Enterprise Server 16.1 **Full** installer, x86_64 (from the SUSE Cust
 | Agama profile | `product.{id, mode, registrationCode, registrationEmail, registrationUrl, addons}`, `user.sshPublicKey(s)` | Registration can be merged into `.product`; profile validated against the 16.1 schemas (`tools/validate-agama-profile.py`, with negative controls) |
 | Product | `products.d/sles_161.yaml`: `id: SLES`, `registration: true`, SELinux pattern selected | Profile names `SLES`; SELinux enforcing |
 
-## Build
+## Phase 1 Build (no verity)
 
 ```bash
 GO_ROOT=$HOME/go GOPATH=$HOME/gomods \
@@ -40,11 +40,12 @@ The ISO stays on the test host; only the kernel, initrd, `grub.cfg`, `LiveOS/.in
 | `initrd.fdo` (+ overlay) | 112 MiB | `34ff6602…6ff781c3` |
 | `sles-16.1-fdo.efi` | 127 MiB | `d5a351a5…ba062406` (the deployed build used for every run) |
 | `agama-profile-sles.json` | 3.6 KiB | `30a85e90…0ec785ca` |
-| `nbd-media-test.json` | 69 B | `cce78d6d…e3ba167c` |
 
 Command line: `root=live:LABEL=Install-SUSE-SLE-16.1-x86_64 rd.live.image inst.auto=file:///run/fdo/agama/profile.json inst.finish=poweroff inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 console=tty0 console=ttyS0` (no `memmap=`, no `nokaslr`).
 
-## End-to-End Runs (pe2, QEMU **KVM**, `-cpu host`, 4 vCPUs)
+## Phase 1 End-to-End Runs: NBD without verity (pe2, QEMU **KVM**, `-cpu host`, 4 vCPUs)
+
+These runs used the first UKI (no dm-verity; NBD config `{server, port, export}` only).
 
 ```bash
 cd ~/suse
@@ -94,3 +95,89 @@ Installed system (run 5, `verify-installed-sles.sh`; known_hosts built only from
 | Registration payload with an invalid code | install must not proceed | merged (`keys: ["id","registrationCode","registrationEmail"]`), Agama's SCC call returned `Unknown Registration Code`, `agama-autoinstall`: "not possible to install … pending issues"; **nothing written to the target** (qcow2 stayed at 196 KiB); Agama then idles (no poweroff). The code is logged as `[FILTERED]` |
 
 Unit-level checks on the test host (jq 1.8.1, same filters as `fdo-receive.sh`): NBD config accepted with/without `port`; rejected for a shell metacharacter in `server`, unknown key, fractional or string `port`, missing `server`, non-object. Registration rejected without `registrationCode`. Merged profile valid against the 16.1 schema; `product.bogus` and a bad storage key rejected.
+
+## Phase 3: dm-verity + Never Give Up (2026-11-19)
+
+### Owner side
+
+```bash
+cd ~/suse && ./make-verity.sh ~/suse/SLES-16.1-Full-x86_64-GM.install.iso ~/suse/verity
+```
+
+| Item | Value |
+| --- | --- |
+| Data | the untouched ISO (mtime checked before/after): 6,212,096 × 2048-byte blocks |
+| Hash tree | `sles-16.1.verity`, 200,359,936 bytes (191 MiB), sha256, 4 KiB hash blocks, no superblock |
+| Root hash | `d4762bbd…dcd3f3f4f` (random salt per run of the tool) |
+| Time | ~70 s including `veritysetup verify` (full re-read) |
+
+A first attempt with 4 KiB data blocks (96 MiB tree) verified fine, but the live root then failed to mount: the verity device's logical block size is the data block size, and isofs can't use blocks larger than 2 KiB. That run became the first test of the dracut `die` hook (below).
+
+### Build
+
+`RETRY_DELAY=10 RETRY_JITTER=10 INSTALL_DEADLINE=1200` (test timing). The UKI used for every run below is `sles-16.1-fdo.efi` `5e315481…220a76d9` (127 MiB). Rebuilds of the same sources are not byte-identical.
+
+- `dm-verity.ko` comes from `kernel-default-extra-6.12.0-160100.7.2` (`supported: no`), and `reed_solomon.ko` from `kernel-default`. Both are signed by the SUSE Linux Enterprise Secure Boot CA, and their vermagic matches.
+- Load order: `dm-mod dm-bufio reed_solomon dm-verity`. The first two are already in the initrd.
+- Two build bugs found on the way:
+  - SUSE kmod refused the unsupported module, and the device reported and retried in a loop until it was fixed.
+  - `Unknown symbol` when dependencies that are already in the initrd were left out of the load order.
+
+### Runs (1 GiB RAM, KVM)
+
+```bash
+cd ~/suse
+E="FDO_SERVER=$HOME/bkgvm/server-installer FDO_QUICK_DI=$HOME/quick-di-tpm FDO_EFI_DISK=$HOME/bkgvm/efi-disk-release.img QEMU_MEM=1024"
+env $E ./test-sles-installer.sh                                   # positive
+env $E TAMPER=data:158806016 HEAL=1 ./test-sles-installer.sh      # (a)
+env $E TAMPER=data:4579577856 HEAL=1 ./test-sles-installer.sh     # (b)
+env $E TAMPER=hash:0 HEAL=1 ./test-sles-installer.sh              # (c)
+env $E MEDIA_JQ='.verity.root_hash = ("0" * 64)' TEST_TIMEOUT=170 ./test-sles-installer.sh   # (d)
+env $E MEDIA_JQ='del(.verity)' TEST_TIMEOUT=170 ./test-sles-installer.sh                    # (e)
+env $E TAMPER=data:4127590400 ./test-sles-installer.sh            # (f)
+env $E SLES_REGISTRATION=$HOME/suse/registration-dummy.json TEST_TIMEOUT=420 ./test-sles-installer.sh  # (g)
+FDO_ONBOARDING_KEY=$HOME/suse/fdo-onboarding-key ./verify-installed-sles.sh
+```
+
+Offsets were found with `xorriso -indev <iso> -find <file> -exec report_lba` (LBA × 2048). Tampering flips 16 bytes in a copy of the ISO or of the hash tree. `HEAL=1` restores them as soon as the Owner has received the first failure report, which stands in for "the Owner fixes the server". The device must then converge with no help.
+
+| Test | What is corrupted | Detected by | Failure report received by the Owner | Attempts | Result |
+| --- | --- | --- | --- | --- | --- |
+| positive | nothing | | `install` outcome 0 "install complete" | 1 | **installed, `verify-installed-sles.sh` ALL PASS** (2 min) |
+| (a) | squashfs superblock (`/LiveOS/squashfs.img`, LBA 77542) | `verity: data block 77542 is corrupted` → live root not mountable → dracut `die` | `initrd` outcome 2 "dracut: Failed to find a root filesystem in …/squashfs.img" | 2 (healed after 55 s) | **converged, installed** (3 min) |
+| (b) | middle of `kernel-default` RPM (read by the installer) | `verity: data block 2236122 is corrupted` in the live system | `media` outcome 2 "device-mapper: verity: 43:0: data block 2236122 is corrupted" | 2 (healed after 80 s) | **converged, installed** (4 min) |
+| (c) | hash tree, offset 0 | `verity: metadata block 0 is corrupted` at the first verified read | `onboarding` outcome 2 "media is not ISO9660 (or failed verification)" | 2 (healed after 55 s) | **converged, installed** (3 min) |
+| (d) | root hash in the NBD config (all zeros) | `metadata block 0 is corrupted` | `onboarding` outcome 2, every attempt | looping (2 in 170 s) | never installs; keeps reporting and retrying |
+| (e) | NBD config without `verity` | config check (`REQUIRE_VERITY=1`) | `onboarding` outcome 2 "invalid NBD media config (verity required: 1)" | looping | **no NBD connection made** (no transaction log) |
+| (f) | a block in an RPM that is never installed (`java-25-openjdk-jmods`) | nothing: that block is never read (0 NBD reads covered it) | `install` outcome 0 | 1 | installed. dm-verity checks blocks when they are read; unread blocks can't affect the install |
+| (g) | registration code (dummy) | SCC: `Unknown Registration Code`; `agama-autoinstall` exits 1 | `install` outcome 2 "agama-autoinstall ended: result=exit-code code=exited status=1" | looping (3 in 7 min) | no install, no idle installer. Before this change Agama sat idle forever |
+| 4 KiB blocks | (config error) isofs vs 4 KiB logical blocks | dracut `die` "Failed to mount block device of live image" | `initrd` outcome 2, every attempt | looping (4 in 5 min) | **never halted**: before the hook, dracut ran `systemctl --force halt` |
+
+Each failure report arrives as several standalone `fdo.payload` logs in `reports/<guid>/` (`<phase>-1-retry.reason`, `<phase>-journal.log`, plus a `.json` sidecar with phase/outcome/message). The success report comes from the profile's last post script.
+
+### Memory sweep with dm-verity (2026-11-19, same UKI)
+
+`QEMU_MEM=4096|2048|1536|1024 ./test-sles-installer.sh`, one run each; compare with the Phase 1 runs (no verity) above.
+
+| Guest RAM | Install done, NBD without verity | Install done, NBD + dm-verity | ISO blocks over NBD (verity run): transferred / distinct | Hash tree over NBD: transferred / distinct |
+| --- | --- | --- | --- | --- |
+| 4 GiB | 90 s, 99 s (two runs) | 90 s | 1,364 / 1,306 MiB | 102 / 86 MiB |
+| 2 GiB | 98 s | 94 s | 1,444 / 1,309 MiB | 144 / 86 MiB |
+| 1.5 GiB | 97 s | 96 s | 1,626 / 1,311 MiB | 190 / 86 MiB |
+| **1 GiB** | 107 s | 105 s | 1,770 / 1,311 MiB | 287 / 86 MiB |
+
+dm-verity adds no measurable install time: the differences are within run-to-run noise (the two 4 GiB runs without verity differ by 9 s). The installer always needs the same ~1.3 GiB of distinct ISO blocks (10.8 %) and 86 MiB of the 191 MiB hash tree. Less RAM shows up only as re-reads: blocks evicted from the page cache are fetched (and verified) again, which raises the "transferred" figures. Every run installed on the first attempt.
+
+NBD reads for the positive run, from the transaction logs:
+
+- data: 11,375 requests, 1,744 MiB transferred, 1,313 MiB distinct (10.8 % of the ISO)
+- hash tree: 1,403 requests, 282 MiB transferred, 86 MiB distinct (45.1 % of the tree)
+
+Re-reads (transferred > distinct) are page-cache pressure at 1 GiB.
+
+Checked during the runs:
+
+- The live system reads only the verity device. Agama's repo was `hd:/install?device=/dev/disk/by-id/dm-name-fdo-media`.
+- `dmsetup status`: `verity V`.
+- The installer kernel is tainted by the unsupported module (`unsupported: 2`); the installed system isn't (it doesn't load dm-verity).
+- `rd.shell=0` leaked into the installed GRUB config in the first verity run. The profile now strips it; the final run's installed command line is clean.

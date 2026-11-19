@@ -3,6 +3,42 @@
 Items that apply to every installer path (Ubuntu, Fedora, openSUSE, SLES,
 ROS 2, Windows). Per-target work stays in `TODO-<OS>-UKI.md` / `TODO-WINDOWS.md`.
 
+## Principle: never give up (retry, don't die)
+
+A device that gives up is a dead fleet: someone has to travel to every
+site and press reset once the problem is fixed. So every failure, in
+every stage, must (1) be **reported** to the Owner over the back channel
+(report mode, below) when at all possible, and (2) **re-enter the
+onboarding loop** after a delay (reboot → Stage 1 TO1/TO2 → BMO → …),
+so the fleet heals itself as soon as the Owner side is fixed. No path may
+end in an emergency shell, a halted installer or a powered-off device
+(except success). First implemented for SLES (`TODO-SLES-UKI.md`
+Phase 3); the other targets still have dead ends (e.g. `OnFailure=
+emergency.target`, Agama idling on a failed install).
+
+- [ ] Apply to every target: replace emergency-shell / idle / poweroff
+      failure paths with report + delayed reboot; test each with a forced
+      failure that is later fixed and must converge.
+- [ ] **Stage 1 dead end (fdo-uefi-rs):** when TO1/TO2 fails (e.g. no
+      network), `fdo-uefi.efi` logs, exits, and OVMF falls through to the
+      interactive boot manager menu; the device stays there. Stage 1 must
+      retry with jittered backoff or `ResetSystem()` instead of exiting
+      (seen 2026-11-19 in the SLES harness with a NIC whose driver OVMF had
+      not started).
+- [ ] **Implement `fdo.defer`** (spec: `../fdo-sim/fsim-repository/fdo.defer.md`;
+      draft, no implementation yet): go-fdo owner + device module,
+      go-fdo-endpoint (Stage 2) and fdo-uefi-rs (Stage 1), `retry` (MTI)
+      and optionally `wait`. Needed in general, wherever an Owner is not
+      ready for a device (no profile assigned yet, image still building).
+- [ ] **Retry storms:** if every device retries, a fleet-wide failure
+      (bad image, NBD server down, SCC outage) turns into a thundering herd
+      when it recovers. Devices apply local jittered backoff today; the
+      real control belongs to the Owner: answer TO2 with `fdo.defer`
+      (`retry`, `delay`, `jitter`, reason) to spread the fleet out and admit
+      devices at the rate the backend can take. That admission policy is
+      logic for a real management service, not for the reference servers;
+      document it as such (and as a use case in `fdo.defer.md`).
+
 ## Stage 1 image size limits (fdo-uefi-rs)
 
 - [ ] **BMO URL delivery is capped at 512 MiB per image** in fdo-uefi-rs

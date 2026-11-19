@@ -1,0 +1,27 @@
+#!/usr/bin/bash
+#
+# fdo-watch (live system): the install must either finish or retry, never hang.
+# Triggers fdo-retry on the first dm-verity corruption or NBD failure in the
+# kernel log, or when the install deadline passes (an idle or stuck Agama).
+#
+# dm-verity runs in its default mode (I/O error on a corrupted block) rather
+# than restart_on_corruption, so the failure can be reported before rebooting.
+
+cmdline_arg()
+{
+    local a
+    for a in $(cat /proc/cmdline); do
+        case "$a" in "$1"=*) echo "${a#*=}"; return ;; esac
+    done
+}
+deadline=$(cmdline_arg fdo.install_deadline)
+[[ "$deadline" =~ ^[0-9]+$ ]] || deadline=@INSTALL_DEADLINE@
+
+pattern='device-mapper: verity.* is corrupted|block nbd[0-9]+: (Receive control failed|Connection timed out|Dead connection|shutting down sockets)|I/O error, dev (nbd|dm-)[0-9]+'
+echo "fdo-watch: deadline ${deadline}s; watching the kernel log for media failures"
+line=$(grep -m1 -E "$pattern" < <(exec timeout "$deadline" journalctl -k -b -f -n all -o cat))
+pkill -P $$ timeout 2>/dev/null
+if [ -n "$line" ]; then
+    exec /usr/bin/bash /run/fdo/fdo-retry media "$line"
+fi
+exec /usr/bin/bash /run/fdo/fdo-retry deadline "install not finished after ${deadline}s"
