@@ -11,7 +11,7 @@ di:
 
 crypto:
   cipher_suite: "A128GCM"
-  kex_suite: "ECDH256"
+  kex_suite: "auto"  # ECDH384 for a P-384 Device key, else ECDH256 (go-fdo-endpoint)
 
 transport:
   tpm_path: ""
