@@ -116,10 +116,18 @@ if ss -ltn | awk '{print $4}' | grep -qE "[:.]$NBD_PORT\$"; then
 fi
 
 echo "=== Cleanup ==="
+# Only the last run is kept (its logs, Owner-received reports and installed
+# disk stay in $LATEST_LINK until the next run starts); delete the previous one.
 if [ -L "$LATEST_LINK" ] && [ -d "$LATEST_LINK" ]; then
-    fdo_cleanup "$(readlink -f "$LATEST_LINK")"
+    prev=$(readlink -f "$LATEST_LINK")
+    fdo_cleanup "$prev"
+    sleep 1
+    case "$prev" in
+        /tmp/fdo-sles-test-*)
+            echo "Removing previous run: $prev"
+            sudo rm -rf "$prev" "/tmp/fdo-sles-vouchers-${prev#/tmp/fdo-sles-test-}" ;;
+    esac
 fi
-sleep 1
 rm -rf "$WORKDIR" "$VOUCHER_DIR"
 mkdir -p "$WORKDIR" "$VOUCHER_DIR"
 ln -sfn "$WORKDIR" "$LATEST_LINK"
@@ -353,7 +361,8 @@ print("NBD: %d read requests, %d MiB transferred, %d MiB distinct = %.1f%% of th
 ' "$size" | tee -a "$WORKDIR/nbd-read.txt"
 fi
 done
-echo "Logs preserved in: $WORKDIR"
+echo "Logs preserved in: $WORKDIR (kept until the next run; also $LATEST_LINK)"
+echo "  - Reports received by the Owner: $REPORT_DIR/<device-guid>/ (*.log + *.log.json)"
 echo "  - Serial output: $WORKDIR/qemu.log"
 echo "  - Server log: $WORKDIR/server.log"
 echo "  - NBD server log: $WORKDIR/nbd-server.log"

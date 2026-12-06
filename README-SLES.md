@@ -241,6 +241,8 @@ Design points:
 
 ### Failure handling: report and retry
 
+What each report contains, which hook sends it, and where the Owner stores it is in [doc/SLES-DATA-FLOW.md](doc/SLES-DATA-FLOW.md).
+
 The device never gives up: every failure path ends in `fdo-retry <phase> <message>`, which does three things:
 
 1. sends a report-mode TO2 session (credential reuse) carrying outcome 2, the reason and the journal;
@@ -288,6 +290,7 @@ dm-verity runs in its default mode, where a corrupted block is an I/O error, rat
 ## Files
 
 - `doc/fdo-uki-sles-architecture.svg`: architecture diagram (above)
+- `doc/SLES-DATA-FLOW.md`: every piece of data that crosses FDO, the hooks that send it, and where it lands (files and names)
 - `build-sles-installer-uki.sh`: builder (xorriso extraction from a local or remote ISO; `nbd-client`, `dm-verity` + dependencies from the ISO's RPMs; append-only overlay)
 - `tools/make-verity.sh`: Owner side, hash tree + NBD media config (ISO untouched)
 - `test-sles-installer.sh`: end-to-end QEMU test (two read-only NBD exports + transaction logs, DI, FDO server with report collection, TO0, KVM, reboot loop, fault injection, self-heal)

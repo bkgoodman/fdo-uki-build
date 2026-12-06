@@ -116,4 +116,5 @@ DEPLOY=1 DEPLOY_HOST=<test-host> ./build-<os>-installer-uki.sh
   - [doc/SSH-HOST-KEYS.md](doc/SSH-HOST-KEYS.md): TOFU, the Credentials FSIM exchange, connecting to an onboarded device
   - [doc/MANAGED-EDGE.md](doc/MANAGED-EDGE.md): BMO + OS install + management agent → fully managed edge system
   - [doc/REFERENCE.md](doc/REFERENCE.md): endpoint config, server flags, watchdog duration advisory, troubleshooting
+  - [doc/SLES-DATA-FLOW.md](doc/SLES-DATA-FLOW.md): SLES: every piece of data that crosses FDO (payloads, SSH keys, install reports), the device hooks that send it, and where it lands on the Owner
 - `build-uki.sh`, `rootfs-simple/`, `golden/`: the original simple two-stage UKI and its golden reference (see [README-UBUNTU.md](README-UBUNTU.md#simple-uki-mini-iso-the-original-two-stage-proof-of-concept))
