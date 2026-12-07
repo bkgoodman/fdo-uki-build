@@ -80,6 +80,19 @@ status=$?
 
 [ -s "$PROFILE" ] || fail "Agama profile was not received"
 
+# Keys and packages from the Owner are applied by the UKI's own Agama post script
+# (fdo-uki-post, chroot: false); /run/fdo survives switch_root. Appending to scripts.post leaves
+# the operator's scripts untouched.
+cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /run/fdo/
+chmod 0755 /run/fdo/fdo-uki-post /run/fdo/fdo-add-authorized-key
+if compgen -G '/run/fdo/authorized-keys/*.env' >/dev/null || compgen -G '/run/fdo/packages/*' >/dev/null; then
+    command -v jq >/dev/null || fail "jq is missing from the initrd (needed to add the FDO post script)"
+    jq '.scripts = (.scripts // {}) | .scripts.post = ((.scripts.post // []) + [{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}])' \
+        "$PROFILE" > "$PROFILE.new" || fail "could not add the FDO post script to the Agama profile"
+    mv "$PROFILE.new" "$PROFILE"
+    echo "FDO installer: added Agama post script for Owner-provisioned keys / packages"
+fi
+
 media_type=$(blkid -p -s TYPE -o value /dev/pmem0 2>/dev/null)
 media_label=$(blkid -p -s LABEL -o value /dev/pmem0 2>/dev/null)
 diag "pmem0 TYPE=$media_type LABEL=$media_label"

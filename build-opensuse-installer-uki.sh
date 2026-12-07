@@ -194,6 +194,7 @@ echo "=== Step 4: Stage FDO overlay ==="
 cp -a "$REPO_DIR/rootfs-opensuse/." "$OVERLAY_DIR/"
 install -D -m 0755 "$REPO_DIR/rootfs-installer/scripts/generate-ssh-host-keys.sh" \
     "$OVERLAY_DIR/usr/libexec/fdo/generate-ssh-host-keys.sh"
+install -m 0755 "$REPO_DIR/rootfs-installer/usr/local/bin/fdo-add-authorized-key" "$OVERLAY_DIR/usr/libexec/fdo/fdo-add-authorized-key"
 
 if [ -n "$missing_extra" ]; then
     # kernel-default-6.12.0-160000.35.1.x86_64.rpm for KVER 6.12.0-160000.35-default
@@ -249,7 +250,7 @@ fi
 sed -i "s|@OPENSUSE_ISO_LABEL@|$OPENSUSE_ISO_LABEL|g" "$OVERLAY_DIR/usr/libexec/fdo/fdo-receive.sh"
 mkdir -p "$OVERLAY_DIR/usr/lib/systemd/system/initrd.target.wants"
 ln -sf ../fdo-receive.service "$OVERLAY_DIR/usr/lib/systemd/system/initrd.target.wants/fdo-receive.service"
-chmod 0755 "$OVERLAY_DIR/usr/libexec/fdo/fdo-receive.sh" "$OVERLAY_DIR/usr/local/bin/fdo-endpoint"
+chmod 0755 "$OVERLAY_DIR/usr/libexec/fdo/fdo-receive.sh" "$OVERLAY_DIR/usr/libexec/fdo/fdo-uki-post" "$OVERLAY_DIR/usr/local/bin/fdo-endpoint"
 chmod 0644 "$OVERLAY_DIR/usr/lib/systemd/system/fdo-receive.service" "$OVERLAY_DIR/etc/fdo/config.yaml"
 find "$OVERLAY_DIR" -type d -exec chmod 0755 {} +
 

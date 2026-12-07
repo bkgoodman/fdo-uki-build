@@ -165,3 +165,12 @@ Timings are from the verified QEMU run (TCG, `-cpu max`).
 - `doc/fdo-uki-opensuse-architecture.svg` — Architecture diagram (openSUSE Leap 16 / Agama)
 - `TEST-OPENSUSE-UKI.md` — openSUSE discovery findings, build verification, E2E runs
 - `TODO-OPENSUSE-UKI.md` — openSUSE phased work tracker
+
+## Keys and packages from the Owner
+
+The installer records fdo.credentials `authorized_key` credentials (`/run/fdo/authorized-keys`) and
+stores `application/x-rpm` payloads by name (`/run/fdo/packages`). `fdo-receive.sh` appends its own
+Agama post script (`chroot: false`) to the received profile with `jq`, which runs
+`/run/fdo/fdo-uki-post`: `fdo-add-authorized-key` in `/mnt` for each key (admin = wheel +
+passwordless sudo), then `zypper install --allow-unsigned-rpm` (then `rpm -Uvh`). The profile needs
+no key of its own.

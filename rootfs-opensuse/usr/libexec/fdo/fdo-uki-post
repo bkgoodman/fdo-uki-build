@@ -1,0 +1,42 @@
+#!/bin/bash
+# Run by Agama as a post script (chroot: false; target mounted at /mnt) that the UKI adds to the
+# received profile (fdo-receive.sh), so the operator's profile needs nothing for this. Applies to
+# the installed system what the FDO Owner delivered:
+#  - authorized keys (fdo.credentials authorized_key, recorded in /run/fdo/authorized-keys),
+#  - packages (fdo.payload application/x-rpm, in /run/fdo/packages).
+# Exits non-zero (Agama reports the failed script) if a key or package cannot be applied.
+set -u
+T=/mnt
+rc=0
+if compgen -G '/run/fdo/authorized-keys/*.env' >/dev/null; then
+    cp /run/fdo/fdo-add-authorized-key "$T/tmp/fdo-add-authorized-key"
+    for env in /run/fdo/authorized-keys/*.env; do
+        (
+            USERNAME="" ROLE="" CREATE_ACCOUNT=0
+            # shellcheck disable=SC1090
+            . "$env"
+            cp "${env%.env}.pub" "$T/tmp/fdo-key.pub"
+            chroot "$T" sh /tmp/fdo-add-authorized-key "$USERNAME" "$ROLE" "$CREATE_ACCOUNT" /tmp/fdo-key.pub
+        ) || { echo "FDO keys: FAILED for $(basename "$env" .env)" >&2; rc=1; }
+    done
+    rm -f "$T/tmp/fdo-key.pub" "$T/tmp/fdo-add-authorized-key"
+    chroot "$T" restorecon -R /home /etc/sudoers.d 2>/dev/null || true
+else
+    echo "FDO keys: none provisioned"
+fi
+if compgen -G '/run/fdo/packages/*.rpm' >/dev/null; then
+    mkdir -p "$T/var/lib/fdo/packages"
+    cp /run/fdo/packages/*.rpm "$T/var/lib/fdo/packages/"
+    for f in "$T"/var/lib/fdo/packages/*.rpm; do echo "FDO packages: installing $(basename "$f")"; done
+    if chroot "$T" zypper --non-interactive install --allow-unsigned-rpm /var/lib/fdo/packages/*.rpm; then
+        echo "FDO packages: installed with zypper"
+    elif chroot "$T" rpm -Uvh /var/lib/fdo/packages/*.rpm; then
+        echo "FDO packages: installed with rpm (zypper failed)"
+    else
+        echo "FDO packages: INSTALL FAILED" >&2
+        rc=1
+    fi
+else
+    echo "FDO packages: none delivered"
+fi
+exit $rc
