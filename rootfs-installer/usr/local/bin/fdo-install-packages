@@ -1,0 +1,21 @@
+#!/bin/sh
+# Install the packages the FDO Owner delivered (fdo.payload, application/vnd.debian.binary-package,
+# stored in /run/fdo/packages by fdo-endpoint) into the installed system. Run by the installer as
+# an autoinstall late-command that the UKI adds itself (62fdo-autoinstall), so the operator's
+# autoinstall config does not need to know about packages. Fails the install if a package does
+# not install.
+set -u
+SRC=/run/fdo/packages
+DST=/target/var/lib/fdo/packages
+ls "$SRC"/*.deb >/dev/null 2>&1 || { echo "FDO packages: none delivered"; exit 0; }
+mkdir -p "$DST"
+cp "$SRC"/*.deb "$DST"/
+for f in "$DST"/*.deb; do echo "FDO packages: installing $(basename "$f") ($(wc -c < "$f") bytes)"; done
+if curtin in-target --target=/target -- sh -c 'DEBIAN_FRONTEND=noninteractive apt-get install -y /var/lib/fdo/packages/*.deb'; then
+    echo "FDO packages: installed with apt-get"
+elif curtin in-target --target=/target -- sh -c 'DEBIAN_FRONTEND=noninteractive dpkg -i /var/lib/fdo/packages/*.deb'; then
+    echo "FDO packages: installed with dpkg (apt-get failed, dependencies not resolved from a repository)"
+else
+    echo "FDO packages: INSTALL FAILED" >&2
+    exit 1
+fi

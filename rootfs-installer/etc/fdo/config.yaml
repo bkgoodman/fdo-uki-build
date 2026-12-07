@@ -32,6 +32,11 @@ handlers:
       application/x-iso9660-image:
         enabled: true
         destination: "/dev/pmem0"
+      # Packages for the installed system (e.g. a management agent): stored by name, installed
+      # into the target by /run/fdo/fdo-install-packages (late-command added by the UKI).
+      application/vnd.debian.binary-package:
+        enabled: true
+        destination: "/run/fdo/packages/{name}"
 
 service_info:
   download_dir: ""

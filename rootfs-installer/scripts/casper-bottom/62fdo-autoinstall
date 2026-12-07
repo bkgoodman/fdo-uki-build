@@ -35,4 +35,17 @@ chmod 0600 /root/autoinstall.yaml
 echo "FDO: autoinstall.yaml installed ($(wc -c < /root/autoinstall.yaml) bytes)"
 echo "FDO: first line: $(head -1 /root/autoinstall.yaml)"
 
+# Packages delivered by the Owner (fdo.payload -> /run/fdo/packages) are installed into the
+# target by a late-command this UKI adds itself, so the operator's config stays generic.
+if ls /run/fdo/packages/* >/dev/null 2>&1; then
+    mkdir -p /root/tmp
+    cp /usr/local/lib/fdo/autoinstall-add-commands.py /root/tmp/fdo-autoinstall-add-commands.py
+    if chroot /root python3 /tmp/fdo-autoinstall-add-commands.py /autoinstall.yaml "sh /run/fdo/fdo-install-packages"; then
+        echo "FDO: package install step added for: $(ls /run/fdo/packages | tr '\n' ' ')"
+    else
+        echo "FDO: ERROR: could not add the package install step; packages will NOT be installed" >&2
+    fi
+    rm -f /root/tmp/fdo-autoinstall-add-commands.py
+fi
+
 log_end_msg

@@ -315,3 +315,13 @@ The current working UKI (built manually before this script) is preserved as a re
 - `golden/` — Golden reference UKIs (preserved, not modified)
 - `TEST-UBUNTU-UKI.md` — Verified test results and hashes
 - `TODO-UBUNTU-UKI.md` — Phased work tracker
+
+## Packages from the Owner (e.g. a management agent)
+
+The installer accepts `application/vnd.debian.binary-package` payloads (stored by name in
+`/run/fdo/packages/`) and installs them into the target system itself: `62fdo-autoinstall`
+prepends the late-command `sh /run/fdo/fdo-install-packages` to the autoinstall config
+(`usr/local/lib/fdo/autoinstall-add-commands.py`, run in the live root with chroot), which copies
+the packages to `/target/var/lib/fdo/packages` and runs `apt-get install` (then `dpkg -i`) in the
+target. A package that does not install fails the install (error-commands report it). The
+operator's autoinstall config needs nothing for this.
