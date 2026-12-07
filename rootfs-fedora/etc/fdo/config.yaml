@@ -32,6 +32,16 @@ handlers:
       application/x-iso9660-image:
         enabled: true
         destination: "/dev/pmem0"
+      # Packages for the installed system (e.g. a management agent): stored by name, installed
+      # into the target by /run/fdo/fdo-uki-post (%post added by the UKI).
+      application/x-rpm:
+        enabled: true
+        destination: "/run/fdo/packages/{name}"
+
+credentials:
+  # fdo.credentials authorized_key (key, username, role): applied by /run/fdo/fdo-uki-post.
+  authorized_keys:
+    dir: /run/fdo/authorized-keys
 
 service_info:
   download_dir: ""

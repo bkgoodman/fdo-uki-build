@@ -168,3 +168,13 @@ The timings come from the verified QEMU run (TCG, no KVM). See `TEST-FEDORA-UKI.
 - `doc/fdo-uki-fedora-architecture.svg` — Architecture diagram (Fedora)
 - `TEST-FEDORA-UKI.md` — Fedora discovery findings, build verification, E2E checklist
 - `TODO-FEDORA-UKI.md` — Fedora phased work tracker
+
+## Keys and packages from the Owner
+
+The installer records fdo.credentials `authorized_key` credentials (`/run/fdo/authorized-keys`) and
+stores `application/x-rpm` payloads by name (`/run/fdo/packages`). `fdo-receive.sh` appends its
+own `%post --nochroot --erroronfail` to the received kickstart (kickstart allows several), which
+runs `/run/fdo/fdo-uki-post`: `fdo-add-authorized-key` in the target for each key (account,
+role: admin = wheel + passwordless sudo), then `dnf install` of the packages (then `rpm -Uvh`).
+A key or package that cannot be applied fails the install. The kickstart needs no `sshkey`.
+Note: Fedora has a system account `operator` (uid 11); a key for it is refused.
