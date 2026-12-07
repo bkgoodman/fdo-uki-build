@@ -38,6 +38,13 @@ handlers:
         enabled: true
         destination: "/run/fdo/packages/{name}"
 
+credentials:
+  # fdo.credentials authorized_key (owner -> device: key, username, role): recorded here and
+  # applied to the installed system by /run/fdo/fdo-apply-authorized-keys (late-command added by
+  # the UKI).
+  authorized_keys:
+    dir: /run/fdo/authorized-keys
+
 service_info:
   download_dir: ""
   echo_commands: false

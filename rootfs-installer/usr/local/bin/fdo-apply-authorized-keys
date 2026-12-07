@@ -1,0 +1,22 @@
+#!/bin/sh
+# Apply the authorized_key credentials the FDO Owner provisioned (fdo.credentials type 6,
+# recorded by fdo-endpoint in /run/fdo/authorized-keys as <id>.pub + <id>.env) to the installed
+# system. Run by the installer as an autoinstall late-command that the UKI adds itself
+# (62fdo-autoinstall). Fails the install if a key cannot be applied.
+set -u
+SRC=/run/fdo/authorized-keys
+ls "$SRC"/*.env >/dev/null 2>&1 || { echo "FDO keys: none provisioned"; exit 0; }
+cp /run/fdo/fdo-add-authorized-key /target/tmp/fdo-add-authorized-key
+rc=0
+for env in "$SRC"/*.env; do
+    pub="${env%.env}.pub"
+    (
+        USERNAME="" ROLE="" CREATE_ACCOUNT=0
+        # shellcheck disable=SC1090
+        . "$env"
+        cp "$pub" /target/tmp/fdo-key.pub
+        curtin in-target --target=/target -- sh /tmp/fdo-add-authorized-key "$USERNAME" "$ROLE" "$CREATE_ACCOUNT" /tmp/fdo-key.pub
+    ) || { echo "FDO keys: FAILED for $(basename "$env" .env)" >&2; rc=1; }
+done
+rm -f /target/tmp/fdo-key.pub /target/tmp/fdo-add-authorized-key
+exit $rc

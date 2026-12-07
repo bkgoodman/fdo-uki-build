@@ -325,3 +325,14 @@ prepends the late-command `sh /run/fdo/fdo-install-packages` to the autoinstall 
 the packages to `/target/var/lib/fdo/packages` and runs `apt-get install` (then `dpkg -i`) in the
 target. A package that does not install fails the install (error-commands report it). The
 operator's autoinstall config needs nothing for this.
+
+## Authorized keys from the Owner (fdo.credentials authorized_key)
+
+SSH keys come as `authorized_key` credentials (key, username, role admin|user|guest,
+create_account), recorded by fdo-endpoint in `/run/fdo/authorized-keys`. `62fdo-autoinstall` adds
+the late-command `sh /run/fdo/fdo-apply-authorized-keys`, which runs `fdo-add-authorized-key` in the
+target for each key: creates the account if asked (own group, or `users` when a group with that
+name exists, e.g. `operator`), installs the key, and for `admin` adds the account to sudo (or
+wheel) with passwordless sudo. Refused (install fails, reported): root, system accounts, unknown
+roles, missing accounts without create_account. The autoinstall config needs no
+`authorized-keys`.

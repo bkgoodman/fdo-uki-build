@@ -1,0 +1,40 @@
+#!/bin/sh
+# fdo-add-authorized-key USERNAME ROLE CREATE_ACCOUNT KEYFILE
+# Apply one fdo.credentials authorized_key credential on a Linux system (run as root inside the
+# system, e.g. the installer's target via curtin in-target): install the public key for the
+# account and map ROLE (admin | user | guest) to Linux privileges. admin = member of the sudo
+# (or wheel) group with passwordless sudo (key-only accounts have no password); user and guest
+# get no extra rights. Refuses root, system accounts and missing accounts (unless
+# CREATE_ACCOUNT=1). Generic Linux; used by the FDO installer UKIs.
+set -eu
+U=$1 ROLE=$2 CREATE=$3 KEY=$4
+case "$U" in ''|root|-*|*[!a-z0-9_-]*) echo "FDO keys: refusing username '$U'" >&2; exit 1 ;; esac
+case "$ROLE" in admin|user|guest) ;; *) echo "FDO keys: unknown role '$ROLE'" >&2; exit 1 ;; esac
+[ -s "$KEY" ] || { echo "FDO keys: no key for $U" >&2; exit 1; }
+if ! getent passwd "$U" >/dev/null; then
+    [ "$CREATE" = 1 ] || { echo "FDO keys: account $U does not exist and create_account is not set" >&2; exit 1; }
+    # A group with the account's name may already exist (e.g. "operator" on Ubuntu): then the
+    # account gets the default users group instead of its own.
+    if getent group "$U" >/dev/null; then useradd -m -s /bin/bash -N "$U"; else useradd -m -s /bin/bash "$U"; fi
+    passwd -l "$U" >/dev/null 2>&1 || true
+    echo "FDO keys: created account $U"
+fi
+uid=$(id -u "$U")
+[ "$uid" -ge 1000 ] || { echo "FDO keys: refusing system account $U (uid $uid)" >&2; exit 1; }
+grp=$(id -gn "$U")
+home=$(getent passwd "$U" | cut -d: -f6)
+install -d -m 0700 -o "$U" -g "$grp" "$home/.ssh"
+ak="$home/.ssh/authorized_keys"
+line=$(head -1 "$KEY")
+if ! grep -qxF "$line" "$ak" 2>/dev/null; then
+    printf '%s\n' "$line" >> "$ak"
+fi
+chown "$U:$grp" "$ak"
+chmod 0600 "$ak"
+if [ "$ROLE" = admin ]; then
+    if getent group sudo >/dev/null; then admin_group=sudo; else admin_group=wheel; fi
+    usermod -aG "$admin_group" "$U"
+    printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > "/etc/sudoers.d/90-fdo-key-$U"
+    chmod 0440 "/etc/sudoers.d/90-fdo-key-$U"
+fi
+echo "FDO keys: key installed for $U (role $ROLE)"

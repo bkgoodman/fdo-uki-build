@@ -107,7 +107,8 @@ touch /run/fdo/installer-media.complete
 # root, so these survive the switch; autoinstall late-commands /
 # error-commands call /run/fdo/fdo-report to send logs and the outcome back
 # to the Owner (a new TO2 session with credential reuse).
-cp /usr/local/bin/fdo-endpoint /usr/local/bin/fdo-report /usr/local/bin/fdo-install-packages /etc/fdo/config.yaml /run/fdo/
-chmod 0755 /run/fdo/fdo-endpoint /run/fdo/fdo-report /run/fdo/fdo-install-packages
+cp /usr/local/bin/fdo-endpoint /usr/local/bin/fdo-report /usr/local/bin/fdo-install-packages \
+    /usr/local/bin/fdo-apply-authorized-keys /usr/local/bin/fdo-add-authorized-key /etc/fdo/config.yaml /run/fdo/
+chmod 0755 /run/fdo/fdo-endpoint /run/fdo/fdo-report /run/fdo/fdo-install-packages /run/fdo/fdo-apply-authorized-keys /run/fdo/fdo-add-authorized-key
 
 log_end_msg
