@@ -231,6 +231,7 @@ echo "=== Step 4: Stage FDO overlay ==="
 cp -a "$REPO_DIR/rootfs-sles/." "$OVERLAY_DIR/"
 install -D -m 0755 "$REPO_DIR/rootfs-installer/scripts/generate-ssh-host-keys.sh" \
     "$OVERLAY_DIR/usr/libexec/fdo/generate-ssh-host-keys.sh"
+install -m 0755 "$REPO_DIR/rootfs-installer/usr/local/bin/fdo-add-authorized-key" "$OVERLAY_DIR/usr/libexec/fdo/fdo-add-authorized-key"
 
 # nbd-client from the ISO's own (SUSE-built) nbd package; its libraries must
 # already be in the initrd, since we add nothing else.

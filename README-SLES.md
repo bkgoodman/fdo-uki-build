@@ -305,3 +305,11 @@ dm-verity runs in its default mode, where a corrupted block is an I/O error, rat
   - the `10-liveroot.conf` override
 - `rootfs-installer/usr/local/bin/fdo-report`: back-channel helper shared with Ubuntu
 - `tools/validate-agama-profile.py`: validates profiles against the Agama schemas from the live root
+
+## Keys and packages from the Owner
+
+Same as openSUSE: `authorized_key` credentials are recorded in `/run/fdo/authorized-keys`,
+`application/x-rpm` payloads stored in `/run/fdo/packages`; `fdo-receive.sh` appends the Agama post
+script `fdo-uki-post` (`chroot: false`, via `jq`), which applies the keys in `/mnt`
+(`fdo-add-authorized-key`) and installs the packages with `zypper --allow-unsigned-rpm`. The media
+itself comes over NBD from the Owner (fdo-sim `fdo-delivery-nbd.md`); the Agama profile needs no key.

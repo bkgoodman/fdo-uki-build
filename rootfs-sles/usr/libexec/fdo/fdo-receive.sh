@@ -127,6 +127,18 @@ status=$?
 [ -s "$PROFILE" ] || fail "Agama profile was not received"
 [ -s "$NBD_CONF" ] || fail "NBD media config was not received"
 
+# Keys and packages from the Owner are applied by the UKI's own Agama post script
+# (fdo-uki-post, chroot: false); /run/fdo survives switch_root. Appending to scripts.post leaves
+# the operator's scripts untouched.
+cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key "$FDO_DIR/"
+chmod 0755 "$FDO_DIR/fdo-uki-post" "$FDO_DIR/fdo-add-authorized-key"
+if compgen -G "$FDO_DIR/authorized-keys/*.env" >/dev/null || compgen -G "$FDO_DIR/packages/*" >/dev/null; then
+    jq '.scripts = (.scripts // {}) | .scripts.post = ((.scripts.post // []) + [{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}])' \
+        "$PROFILE" > "$PROFILE.new" || fail "could not add the FDO post script to the Agama profile"
+    mv "$PROFILE.new" "$PROFILE"
+    echo "FDO installer: added Agama post script for Owner-provisioned keys / packages"
+fi
+
 # NBD media config (Owner-delivered over the FDO-encrypted channel). Unknown keys
 # are rejected everywhere: a device that silently ignored a parameter it does not
 # understand could end up installing from unverified media.

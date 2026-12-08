@@ -37,6 +37,15 @@ handlers:
         enabled: true
         destination: "/run/fdo/registration.json"
         command: "echo \"Registration received: $(stat -c %s {filename}) bytes\""
+      # Packages for the installed system: stored by name, installed by /run/fdo/fdo-uki-post.
+      application/x-rpm:
+        enabled: true
+        destination: "/run/fdo/packages/{name}"
+
+credentials:
+  # fdo.credentials authorized_key (key, username, role): applied by /run/fdo/fdo-uki-post.
+  authorized_keys:
+    dir: /run/fdo/authorized-keys
 
 service_info:
   download_dir: ""
