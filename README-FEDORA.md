@@ -177,4 +177,7 @@ own `%post --nochroot --erroronfail` to the received kickstart (kickstart allows
 runs `/run/fdo/fdo-uki-post`: `fdo-add-authorized-key` in the target for each key (account,
 role: admin = wheel + passwordless sudo), then `dnf install` of the packages (then `rpm -Uvh`).
 A key or package that cannot be applied fails the install. The kickstart needs no `sshkey`.
+The `%post` is always appended and reports the outcome to the Owner with `fdo-report` (staged in
+`/run/fdo` with the endpoint and its config): outcome 0 on success, 2 on failure, with its own log
+and the Anaconda logs (`/tmp/anaconda.log`, `packaging.log`, `storage.log`, `program.log`).
 Note: Fedora has a system account `operator` (uid 11); a key for it is refused.

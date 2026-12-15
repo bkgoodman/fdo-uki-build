@@ -192,7 +192,10 @@ handle such logs as record streams rather than as a file.
 - [x] **fdo-uki-build plumbing (Ubuntu).** See Status above.
 - [ ] **Plumbing for the other targets** (deferred 2026-10-21): Anaconda
       `%post` / `%onerror` (Fedora), Agama post scripts (openSUSE), ROS 2
-      autoinstall. Same pattern as Ubuntu: stage `fdo-endpoint` + config +
+      autoinstall. Partly done 2026-12-16: Fedora's appended `%post` reports
+      success and failure; openSUSE/SLES `fdo-uki-post` reports a failure
+      (Agama ignores failed post scripts). Still open: Fedora `%onerror`
+      (Anaconda failures before `%post`), openSUSE success report, ROS 2. Same pattern as Ubuntu: stage `fdo-endpoint` + config +
       `fdo-report` where the installer can reach them, call `fdo-report`
       from the success and error hooks, extend each `test-<os>-installer.sh`
       with `-payload-log-dir` and a forced-failure option.

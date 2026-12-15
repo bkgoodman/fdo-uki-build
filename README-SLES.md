@@ -313,3 +313,5 @@ Same as openSUSE: `authorized_key` credentials are recorded in `/run/fdo/authori
 script `fdo-uki-post` (`chroot: false`, via `jq`), which applies the keys in `/mnt`
 (`fdo-add-authorized-key`) and installs the packages with `zypper --allow-unsigned-rpm`. The media
 itself comes over NBD from the Owner (fdo-sim `fdo-delivery-nbd.md`); the Agama profile needs no key.
+As on openSUSE, a failed `fdo-uki-post` reports itself to the Owner (`fdo-report install 2`), because
+Agama does not fail the install for a failed post script.

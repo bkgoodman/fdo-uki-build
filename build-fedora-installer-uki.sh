@@ -163,6 +163,8 @@ cp -a "$REPO_DIR/rootfs-fedora/." "$OVERLAY_DIR/"
 install -D -m 0755 "$REPO_DIR/rootfs-installer/scripts/generate-ssh-host-keys.sh" \
     "$OVERLAY_DIR/usr/libexec/fdo/generate-ssh-host-keys.sh"
 install -m 0755 "$REPO_DIR/rootfs-installer/usr/local/bin/fdo-add-authorized-key" "$OVERLAY_DIR/usr/libexec/fdo/fdo-add-authorized-key"
+# Back channel (report mode) helper shared with the Ubuntu path.
+install -D -m 0755 "$REPO_DIR/rootfs-installer/usr/local/bin/fdo-report" "$OVERLAY_DIR/usr/local/bin/fdo-report"
 mkdir -p "$OVERLAY_DIR/usr/local/bin"
 if [ -n "$ENDPOINT_BIN" ]; then
     install -m 0755 "$ENDPOINT_BIN" "$OVERLAY_DIR/usr/local/bin/fdo-endpoint"

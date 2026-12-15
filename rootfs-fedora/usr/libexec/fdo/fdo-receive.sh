@@ -89,13 +89,16 @@ cp "$KS_RECEIVED" /tmp/ks.cfg
 # Keys and packages from the Owner are applied by the UKI's own %post (fdo-uki-post); the
 # scripts go to /run/fdo, which Anaconda's stage 2 still sees. Kickstart allows several %post
 # sections, so appending leaves the operator's sections untouched.
-cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /run/fdo/
-chmod 0755 /run/fdo/fdo-uki-post /run/fdo/fdo-add-authorized-key
-if compgen -G '/run/fdo/authorized-keys/*.env' >/dev/null || compgen -G '/run/fdo/packages/*' >/dev/null; then
+# The %post always runs: it also reports the outcome to the Owner (fdo-report, a report-mode TO2
+# with the staged endpoint and config).
+cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /usr/local/bin/fdo-report \
+    /usr/local/bin/fdo-endpoint /etc/fdo/config.yaml /run/fdo/
+chmod 0755 /run/fdo/fdo-uki-post /run/fdo/fdo-add-authorized-key /run/fdo/fdo-report /run/fdo/fdo-endpoint
+{
     # The section's exit status must be fdo-uki-post's, so --erroronfail stops the install.
     printf '\n%%post --nochroot --erroronfail --log=/tmp/fdo-uki-post.log\nsh /run/fdo/fdo-uki-post\nrc=$?\ncp /tmp/fdo-uki-post.log "$ANA_INSTALL_PATH/root/" 2>/dev/null || true\nexit $rc\n%%end\n' >> /tmp/ks.cfg
-    echo "FDO installer: added %post for Owner-provisioned keys / packages"
-fi
+    echo "FDO installer: added %post for Owner-provisioned keys / packages and the outcome report"
+}
 (
     [ -f /dracut-state.sh ] && . /dracut-state.sh 2>/dev/null
     . /lib/dracut-lib.sh

@@ -173,4 +173,6 @@ stores `application/x-rpm` payloads by name (`/run/fdo/packages`). `fdo-receive.
 Agama post script (`chroot: false`) to the received profile with `jq`, which runs
 `/run/fdo/fdo-uki-post`: `fdo-add-authorized-key` in `/mnt` for each key (admin = wheel +
 passwordless sudo), then `zypper install --allow-unsigned-rpm` (then `rpm -Uvh`). The profile needs
-no key of its own.
+no key of its own. Agama does not fail the install when a post script fails, so `fdo-uki-post`
+reports a failure itself: `fdo-report install 2 "<msg>" /run/fdo/fdo-uki-post.log` (endpoint,
+config and `fdo-report` staged in `/run/fdo`), then exits non-zero.

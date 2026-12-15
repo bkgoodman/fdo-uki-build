@@ -83,8 +83,10 @@ status=$?
 # Keys and packages from the Owner are applied by the UKI's own Agama post script
 # (fdo-uki-post, chroot: false); /run/fdo survives switch_root. Appending to scripts.post leaves
 # the operator's scripts untouched.
-cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /run/fdo/
-chmod 0755 /run/fdo/fdo-uki-post /run/fdo/fdo-add-authorized-key
+# fdo-report (with the staged endpoint and config) reports a failed post script to the Owner.
+cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /usr/local/bin/fdo-report \
+    /usr/local/bin/fdo-endpoint /etc/fdo/config.yaml /run/fdo/
+chmod 0755 /run/fdo/fdo-uki-post /run/fdo/fdo-add-authorized-key /run/fdo/fdo-report /run/fdo/fdo-endpoint
 if compgen -G '/run/fdo/authorized-keys/*.env' >/dev/null || compgen -G '/run/fdo/packages/*' >/dev/null; then
     command -v jq >/dev/null || fail "jq is missing from the initrd (needed to add the FDO post script)"
     jq '.scripts = (.scripts // {}) | .scripts.post = ((.scripts.post // []) + [{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}])' \
