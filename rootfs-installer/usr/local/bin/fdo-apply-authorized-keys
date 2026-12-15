@@ -11,11 +11,11 @@ rc=0
 for env in "$SRC"/*.env; do
     pub="${env%.env}.pub"
     (
-        USERNAME="" ROLE="" CREATE_ACCOUNT=0
+        USERNAME="" ROLE="" CREATE_ACCOUNT=0 ADMIN_REAUTH=0
         # shellcheck disable=SC1090
         . "$env"
         cp "$pub" /target/tmp/fdo-key.pub
-        curtin in-target --target=/target -- sh /tmp/fdo-add-authorized-key "$USERNAME" "$ROLE" "$CREATE_ACCOUNT" /tmp/fdo-key.pub
+        curtin in-target --target=/target -- sh /tmp/fdo-add-authorized-key "$USERNAME" "$ROLE" "$CREATE_ACCOUNT" /tmp/fdo-key.pub "$ADMIN_REAUTH"
     ) || { echo "FDO keys: FAILED for $(basename "$env" .env)" >&2; rc=1; }
 done
 rm -f /target/tmp/fdo-key.pub /target/tmp/fdo-add-authorized-key

@@ -12,11 +12,11 @@ if compgen -G '/run/fdo/authorized-keys/*.env' >/dev/null; then
     cp /run/fdo/fdo-add-authorized-key "$T/tmp/fdo-add-authorized-key"
     for env in /run/fdo/authorized-keys/*.env; do
         (
-            USERNAME="" ROLE="" CREATE_ACCOUNT=0
+            USERNAME="" ROLE="" CREATE_ACCOUNT=0 ADMIN_REAUTH=0
             # shellcheck disable=SC1090
             . "$env"
             cp "${env%.env}.pub" "$T/tmp/fdo-key.pub"
-            chroot "$T" sh /tmp/fdo-add-authorized-key "$USERNAME" "$ROLE" "$CREATE_ACCOUNT" /tmp/fdo-key.pub
+            chroot "$T" sh /tmp/fdo-add-authorized-key "$USERNAME" "$ROLE" "$CREATE_ACCOUNT" /tmp/fdo-key.pub "$ADMIN_REAUTH"
         ) || { echo "FDO keys: FAILED for $(basename "$env" .env)" >&2; rc=1; }
     done
     rm -f "$T/tmp/fdo-key.pub" "$T/tmp/fdo-add-authorized-key"

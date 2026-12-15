@@ -1,13 +1,14 @@
 #!/bin/sh
-# fdo-add-authorized-key USERNAME ROLE CREATE_ACCOUNT KEYFILE
+# fdo-add-authorized-key USERNAME ROLE CREATE_ACCOUNT KEYFILE [ADMIN_REAUTH]
 # Apply one fdo.credentials authorized_key credential on a Linux system (run as root inside the
 # system, e.g. the installer's target via curtin in-target): install the public key for the
 # account and map ROLE (admin | user | guest) to Linux privileges. admin = member of the sudo
-# (or wheel) group with passwordless sudo (key-only accounts have no password); user and guest
+# (or wheel) group with passwordless sudo (key-only accounts have no password), or with sudo asking
+# for the account's password when ADMIN_REAUTH=1 (the account must have a password); user and guest
 # get no extra rights. Refuses root, system accounts and missing accounts (unless
 # CREATE_ACCOUNT=1). Generic Linux; used by the FDO installer UKIs.
 set -eu
-U=$1 ROLE=$2 CREATE=$3 KEY=$4
+U=$1 ROLE=$2 CREATE=$3 KEY=$4 REAUTH=${5:-0}
 case "$U" in ''|root|-*|*[!a-z0-9_-]*) echo "FDO keys: refusing username '$U'" >&2; exit 1 ;; esac
 case "$ROLE" in admin|user|guest) ;; *) echo "FDO keys: unknown role '$ROLE'" >&2; exit 1 ;; esac
 [ -s "$KEY" ] || { echo "FDO keys: no key for $U" >&2; exit 1; }
@@ -34,7 +35,14 @@ chmod 0600 "$ak"
 if [ "$ROLE" = admin ]; then
     if getent group sudo >/dev/null; then admin_group=sudo; else admin_group=wheel; fi
     usermod -aG "$admin_group" "$U"
-    printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > "/etc/sudoers.d/90-fdo-key-$U"
+    if [ "$REAUTH" = 1 ]; then
+        # sudo asks for the account's password: refuse an admin that could never use its rights.
+        pw=$(getent shadow "$U" | cut -d: -f2)
+        case "$pw" in ''|'!'*|'*'*) echo "FDO keys: admin_reauth for $U but the account has no password" >&2; exit 1 ;; esac
+        printf '%s ALL=(ALL) ALL\n' "$U" > "/etc/sudoers.d/90-fdo-key-$U"
+    else
+        printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > "/etc/sudoers.d/90-fdo-key-$U"
+    fi
     chmod 0440 "/etc/sudoers.d/90-fdo-key-$U"
 fi
 echo "FDO keys: key installed for $U (role $ROLE)"
