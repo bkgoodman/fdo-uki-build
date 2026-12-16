@@ -32,9 +32,10 @@ apply()
         mkdir -p "$T/var/lib/fdo/packages"
         cp /run/fdo/packages/*.rpm "$T/var/lib/fdo/packages/"
         for f in "$T"/var/lib/fdo/packages/*.rpm; do echo "FDO packages: installing $(basename "$f")"; done
-        if chroot "$T" zypper --non-interactive install --allow-unsigned-rpm /var/lib/fdo/packages/*.rpm; then
+        # The glob must expand inside the target (the installer has no /var/lib/fdo/packages).
+        if chroot "$T" sh -c 'zypper --non-interactive install --allow-unsigned-rpm /var/lib/fdo/packages/*.rpm'; then
             echo "FDO packages: installed with zypper"
-        elif chroot "$T" rpm -Uvh /var/lib/fdo/packages/*.rpm; then
+        elif chroot "$T" sh -c 'rpm -Uvh /var/lib/fdo/packages/*.rpm'; then
             echo "FDO packages: installed with rpm (zypper failed)"
         else
             echo "FDO packages: INSTALL FAILED" >&2
