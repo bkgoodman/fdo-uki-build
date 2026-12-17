@@ -48,6 +48,7 @@ apply()
 }
 
 LOG=/run/fdo/fdo-uki-post.log
+sh /run/fdo/fdo-report status configuring "Applying keys and packages"
 apply > "$LOG" 2>&1
 rc=$?
 cat "$LOG"

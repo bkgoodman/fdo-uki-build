@@ -120,9 +120,11 @@ umask 077
 
 # Server address comes from the RvInfo in the TPM credential written during DI.
 echo "FDO installer: starting TO2 (server address from TPM credential)"
-/usr/local/bin/fdo-endpoint -config /etc/fdo/config.yaml
+# -rv-cache: later reports (fdo-report) go straight to the onboarding service that worked here.
+/usr/local/bin/fdo-endpoint -config /etc/fdo/config.yaml -rv-cache "$FDO_DIR/rv-cache"
 status=$?
 [ "$status" -eq 0 ] || fail "endpoint exited with status $status"
+sh "$FDO_DIR/fdo-report" status verifying "Attaching install media (NBD + dm-verity)"
 
 [ -s "$PROFILE" ] || fail "Agama profile was not received"
 [ -s "$NBD_CONF" ] || fail "NBD media config was not received"

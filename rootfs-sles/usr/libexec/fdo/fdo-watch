@@ -19,6 +19,7 @@ deadline=$(cmdline_arg fdo.install_deadline)
 
 pattern='device-mapper: verity.* is corrupted|block nbd[0-9]+: (Receive control failed|Connection timed out|Dead connection|shutting down sockets)|I/O error, dev (nbd|dm-)[0-9]+'
 echo "fdo-watch: deadline ${deadline}s; watching the kernel log for media failures"
+sh /run/fdo/fdo-report status installing "Agama is installing the system" "" 600
 line=$(grep -m1 -E "$pattern" < <(exec timeout "$deadline" journalctl -k -b -f -n all -o cat))
 pkill -P $$ timeout 2>/dev/null
 if [ -n "$line" ]; then

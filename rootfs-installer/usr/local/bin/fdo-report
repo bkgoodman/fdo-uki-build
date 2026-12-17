@@ -10,6 +10,13 @@
 # Usage: fdo-report <phase> <outcome> <message> [file...]
 #   outcome: 0 = success, 1 = warning, 2 = error, -1 = not stated
 #   With no files, the default installer logs are sent.
+#   An "install" report with outcome 0 or 2 also sends the status "complete" (done / failed).
+#        fdo-report status <phase> [message] [done/total] [eta-seconds]
+#   Sends only a status report (fdo.payload payload-status; phases: downloading, verifying,
+#   installing, configuring, rebooting, first-boot, complete), one attempt.
+#
+# Every session uses the rendezvous cache $FDO_DIR/rv-cache (tmpfs): after the first successful
+# TO2 the endpoint goes straight to the same onboarding service, skipping TO1.
 #
 # Always exits 0: a failed report must never fail (or re-fail) the install.
 #
@@ -26,6 +33,31 @@ LOG="$FDO_DIR/report.log"
 # Tail of each log to send; the end of an installer log is where failures are.
 TAIL_BYTES="${FDO_REPORT_TAIL_BYTES:-524288}"
 TRIES="${FDO_REPORT_TRIES:-3}"
+RV_CACHE="$FDO_DIR/rv-cache"
+
+# Endpoint copied to an executable location (/run is noexec); prints its path or nothing.
+stage_endpoint()
+{
+    [ -r "$STAGED_ENDPOINT" ] && [ -r "$CONFIG" ] || return 0
+    d=$(mktemp -d /tmp/fdo-report.XXXXXX 2> /dev/null || mktemp -d /var/tmp/fdo-report.XXXXXX 2> /dev/null)
+    if [ -z "$d" ]; then
+        d=/tmp/fdo-report.$$
+        rm -rf "$d" && mkdir -m 0700 "$d" || return 0
+    fi
+    cp "$STAGED_ENDPOINT" "$d/fdo-endpoint" && chmod 0755 "$d/fdo-endpoint" && echo "$d/fdo-endpoint"
+}
+
+if [ "${1:-}" = status ]; then
+    {
+        echo "=== fdo-report status $(date -u +%Y-%m-%dT%H:%M:%SZ 2> /dev/null || echo "uptime $(cut -d" " -f1 /proc/uptime)s") phase=${2:-} ${3:-}"
+        ENDPOINT=$(stage_endpoint)
+        [ -n "$ENDPOINT" ] || { echo "fdo-report: endpoint or config missing; cannot report"; exit 0; }
+        set -- "$ENDPOINT" -config "$CONFIG" -rv-cache "$RV_CACHE" --status "${2:-installing}" --status-message "${3:-}" \
+            ${4:+--status-progress "$4"} ${5:+--status-eta "$5"}
+        "$@" > /dev/null 2>&1 && echo "fdo-report: status delivered" || echo "fdo-report: status not delivered"
+    } >> "$LOG" 2>&1
+    exit 0
+fi
 
 phase="${1:-install}"
 outcome="${2:--1}"
@@ -75,10 +107,16 @@ fi
         args="$args -report $WORK/$phase-journal.log"
     fi
 
+    status_args=""
+    if [ "$phase" = install ] && [ "$outcome" = 0 ]; then
+        status_args="--status complete --status-state done"
+    elif [ "$phase" = install ] && [ "$outcome" = 2 ]; then
+        status_args="--status complete --status-state failed"
+    fi
     try=1
     while [ "$try" -le "$TRIES" ]; do
         # shellcheck disable=SC2086 # $args is a list of "-report file" pairs (paths have no spaces)
-        if "$ENDPOINT" -config "$CONFIG" $args \
+        if "$ENDPOINT" -config "$CONFIG" -rv-cache "$RV_CACHE" $args $status_args \
             -report-phase "$phase" -report-outcome "$outcome" -report-message "$message"; then
             echo "fdo-report: delivered (attempt $try)"
             exit 0
