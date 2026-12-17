@@ -130,12 +130,13 @@ sh "$FDO_DIR/fdo-report" status verifying "Attaching install media (NBD + dm-ver
 [ -s "$NBD_CONF" ] || fail "NBD media config was not received"
 
 # Keys and packages from the Owner are applied by the UKI's own Agama post script
-# (fdo-uki-post, chroot: false); /run/fdo survives switch_root. Appending to scripts.post leaves
+# (fdo-uki-post, chroot: false); /run/fdo survives switch_root. It is put first in scripts.post, so it runs
+# before the operator's scripts (e.g. an "install complete" report), which it leaves
 # the operator's scripts untouched.
 cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key "$FDO_DIR/"
 chmod 0755 "$FDO_DIR/fdo-uki-post" "$FDO_DIR/fdo-add-authorized-key"
 if compgen -G "$FDO_DIR/authorized-keys/*.env" >/dev/null || compgen -G "$FDO_DIR/packages/*" >/dev/null; then
-    jq '.scripts = (.scripts // {}) | .scripts.post = ((.scripts.post // []) + [{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}])' \
+    jq '.scripts = (.scripts // {}) | .scripts.post = ([{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}] + (.scripts.post // []))' \
         "$PROFILE" > "$PROFILE.new" || fail "could not add the FDO post script to the Agama profile"
     mv "$PROFILE.new" "$PROFILE"
     echo "FDO installer: added Agama post script for Owner-provisioned keys / packages"

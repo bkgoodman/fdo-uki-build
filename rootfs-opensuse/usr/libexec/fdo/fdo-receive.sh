@@ -89,7 +89,7 @@ cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /usr/lo
 chmod 0755 /run/fdo/fdo-uki-post /run/fdo/fdo-add-authorized-key /run/fdo/fdo-report /run/fdo/fdo-endpoint
 if compgen -G '/run/fdo/authorized-keys/*.env' >/dev/null || compgen -G '/run/fdo/packages/*' >/dev/null; then
     command -v jq >/dev/null || fail "jq is missing from the initrd (needed to add the FDO post script)"
-    jq '.scripts = (.scripts // {}) | .scripts.post = ((.scripts.post // []) + [{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}])' \
+    jq '.scripts = (.scripts // {}) | .scripts.post = ([{"name": "fdo-uki-post", "chroot": false, "content": "#!/bin/bash\nexec bash /run/fdo/fdo-uki-post\n"}] + (.scripts.post // []))' \
         "$PROFILE" > "$PROFILE.new" || fail "could not add the FDO post script to the Agama profile"
     mv "$PROFILE.new" "$PROFILE"
     echo "FDO installer: added Agama post script for Owner-provisioned keys / packages"
