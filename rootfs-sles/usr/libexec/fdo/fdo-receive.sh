@@ -132,7 +132,7 @@ sh "$FDO_DIR/fdo-report" status verifying "Attaching install media (NBD + dm-ver
 # Keys and packages from the Owner are applied by the UKI's own Agama post script
 # (fdo-uki-post, chroot: false); /run/fdo survives switch_root. It is put first in scripts.post, so it runs
 # before the operator's scripts (e.g. an "install complete" report), which it leaves
-# the operator's scripts untouched.
+# untouched.
 cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key "$FDO_DIR/"
 chmod 0755 "$FDO_DIR/fdo-uki-post" "$FDO_DIR/fdo-add-authorized-key"
 if compgen -G "$FDO_DIR/authorized-keys/*.env" >/dev/null || compgen -G "$FDO_DIR/packages/*" >/dev/null; then

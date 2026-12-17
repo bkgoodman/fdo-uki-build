@@ -81,7 +81,7 @@ status=$?
 [ -s "$PROFILE" ] || fail "Agama profile was not received"
 
 # Keys and packages from the Owner are applied by the UKI's own Agama post script
-# (fdo-uki-post, chroot: false); /run/fdo survives switch_root. Appending to scripts.post leaves
+# (fdo-uki-post, chroot: false); /run/fdo survives switch_root. It is put first in scripts.post (before the operator's scripts, e.g. an "install complete" report) and leaves
 # the operator's scripts untouched.
 # fdo-report (with the staged endpoint and config) reports a failed post script to the Owner.
 cp /usr/libexec/fdo/fdo-uki-post /usr/libexec/fdo/fdo-add-authorized-key /usr/local/bin/fdo-report \
