@@ -298,7 +298,7 @@ sed 's/^/    /' "$BUILD_DIR/overlay.list"
 echo "=== Step 6: Kernel command line ==="
 requested_mib=$(((OPENSUSE_ISO_SIZE + 1024 * 1024 - 1) / 1024 / 1024))
 requested_mib=$(((requested_mib + 3) & ~3))
-printf '%s' "root=live:LABEL=$OPENSUSE_ISO_LABEL rd.live.image inst.auto=file:///run/fdo/agama/profile.json inst.finish=poweroff inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 memmap=${requested_mib}M!4G nokaslr console=tty0 console=ttyS0" > "$CMDLINE_FILE"
+printf '%s' "root=live:LABEL=$OPENSUSE_ISO_LABEL rd.live.image inst.auto=file:///run/fdo/agama/profile.json inst.finish=reboot inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 memmap=${requested_mib}M!4G nokaslr console=tty0 console=ttyS0" > "$CMDLINE_FILE"
 
 echo "=== Step 7: Build UKI ==="
 linux_vma=$((0x2000000))

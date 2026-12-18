@@ -365,7 +365,7 @@ echo "=== Step 6: Kernel command line ==="
 # or dmsquash-live would copy the live image into RAM. The live root is the
 # verity device, never a label lookup (the raw NBD disk carries the same label);
 # the overlay's etc/cmdline.d/10-liveroot.conf says the same.
-printf '%s' "root=live:$MEDIA_DEV_PATH rd.live.image rd.shell=0 inst.auto=file:///run/fdo/agama/profile.json inst.finish=poweroff inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 console=tty0 console=ttyS0" > "$CMDLINE_FILE"
+printf '%s' "root=live:$MEDIA_DEV_PATH rd.live.image rd.shell=0 inst.auto=file:///run/fdo/agama/profile.json inst.finish=reboot inst.self_update=0 systemd.unit=multi-user.target ip=dhcp rd.neednet=1 console=tty0 console=ttyS0" > "$CMDLINE_FILE"
 
 echo "=== Step 7: Build UKI ==="
 linux_vma=$((0x2000000))

@@ -114,6 +114,6 @@ echo === fdo-stage2 end %DATE% %TIME% >> "%LOG%"
 cls
 type "%LOG%"
 echo.
-echo Powering off in 30 seconds...
+echo Rebooting in 30 seconds...
 ping -n 31 127.0.0.1 >nul
-wpeutil shutdown
+wpeutil reboot

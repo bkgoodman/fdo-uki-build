@@ -53,4 +53,4 @@ autoinstall:
     - "sh -c 'echo \"source /opt/ros/lyrical/setup.bash\" >> /target/home/fdo/.bashrc'"
     # Mark installation complete
     - curtin in-target --target=/target -- sh -c 'echo FDO_AUTOINSTALL_COMPLETE > /var/lib/fdo-autoinstall-complete'
-  shutdown: poweroff
+  shutdown: reboot

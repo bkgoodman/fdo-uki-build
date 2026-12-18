@@ -21,7 +21,7 @@ sshkey --username=fdo "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIECb1b7JjbIThvin1gum8
 # installer ISO) or the small disk carrying the FDO UEFI client.
 %include /tmp/fdo-disk.ks
 
-poweroff
+reboot
 
 %pre --log=/tmp/fdo-pre.log
 target=$(lsblk -dnbo NAME,SIZE,TYPE,RM | awk '$3 == "disk" && $4 == 0 && $1 !~ /^(pmem|zram|loop|sr|fd)/ { print $2, $1 }' | sort -n | tail -1 | awk '{ print $2 }')
